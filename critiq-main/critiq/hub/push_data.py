@@ -1,0 +1,173 @@
+"""Push prepared data to the private Hugging Face dataset repo (spec Section 10.6).
+
+* ``--stage 1`` (before any training): actor features for every dataset (FIU rows
+  carry the team's class ``label``; MSR rows carry test-only ``rule_class``),
+  split definitions, ``feature_spec.json`` and the FIU process map.
+* ``--stage 2`` (after the RF is on the model repo): system statistics with class
+  mix + VAE aux targets, priority labels, and ``stage2.json`` with the RF revision.
+
+Every push stages files under ``data/hub_staging/stage<N>/``, writes a dataset
+card (row counts, splits, config hash, date) and uploads the folder. The token
+comes from the ``HF_TOKEN`` environment variable only. ``dry_run`` stages
+without uploading.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import os
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from critiq.config import Config
+from critiq.inference.contract import feature_spec
+from critiq.labeling.behavior_rules import apply_rules
+from critiq.labeling.fiu_process_map import MAP, label_actor_features, load_process_map
+from critiq.reporting import write_json
+from critiq.schema import DATASETS
+from critiq.traces import list_traces, load_trace, split_bounds_us
+
+logger = logging.getLogger(__name__)
+
+
+class HubConfigError(RuntimeError):
+    """Hugging Face repo ids are placeholders or the token is missing."""
+
+
+def hf_token() -> str:
+    """Return ``HF_TOKEN`` from the environment (never hard-coded, never logged)."""
+    tok = os.environ.get("HF_TOKEN", "").strip()
+    if not tok:
+        raise HubConfigError("set the HF_TOKEN environment variable (a Hugging Face write token)")
+    return tok
+
+
+def repo_id(cfg: Config, key: str) -> str:
+    rid = str(cfg.huggingface[key])
+    if "<" in rid or "/" not in rid:
+        raise HubConfigError(f"huggingface.{key} is '{rid}'; set your Hugging Face username in configs/default.yaml")
+    return rid
+
+
+def staging_dir(cfg: Config, stage: int) -> Path:
+    return cfg.resolve_path("processed").parent / "hub_staging" / f"stage{stage}"
+
+
+def _card(cfg: Config, stage: int, counts: dict[str, int], extra: str = "") -> str:
+    lines = [
+        "---", "license: other", "pretty_name: CritiQ v2 prepared data", "tags: [storage, io-scheduling]", "---", "",
+        "# CritiQ v2 — prepared data", "",
+        f"Stage {stage} push. Config hash `{cfg.hash()}`, generated {dt.date.today().isoformat()}.", "",
+        "Splits are **by time** per trace (train/val/test = "
+        f"{cfg.split.train:.2f}/{cfg.split.val:.2f}/{cfg.split.test:.2f}); "
+        f"`{cfg.split.holdout_dataset}` is test-only.", "",
+        "| file group | rows |", "|---|---|",
+        *[f"| {k} | {v:,} |" for k, v in sorted(counts.items())], "",
+        "Raw traces are not redistributed; they come from SNIA IOTTA (MSR, FIU) and Alibaba's official release.",
+        extra,
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _splits(cfg: Config) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for ds in DATASETS:
+        for name in list_traces(cfg, ds):
+            meta = load_trace(cfg, ds, name, 0, 1).meta
+            out[f"{ds}/{name}"] = {k: list(v) for k, v in
+                                   split_bounds_us(cfg, int(meta["duration_s"] * 1e6), ds).items()}
+    return out
+
+
+def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
+    """Build the stage-1 folder; requires Phase 4 features and the team's FIU map."""
+    out = staging_dir(cfg, 1)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    mapping = load_process_map(cfg)
+    counts: dict[str, int] = {}
+    rules = cfg.labeling.behavior_rules
+    for ds in DATASETS:
+        d = cfg.resolve_path("features") / ds
+        files = sorted(d.glob("*_actor.parquet")) if d.is_dir() else []
+        for f in files:
+            df = pd.read_parquet(f)
+            if ds == "fiu":
+                df = label_actor_features(df, mapping)
+            elif ds == "msr":
+                df["rule_class"] = apply_rules(df, rules)[0]
+            dst = out / "actor_features" / ds / f.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            df.to_parquet(dst, index=False)
+            counts[f"actor_features/{ds}"] = counts.get(f"actor_features/{ds}", 0) + len(df)
+    if not counts:
+        raise FileNotFoundError("no actor features found; run `critiq features` first")
+    write_json(_splits(cfg), out / "splits.json")
+    write_json(feature_spec.as_dict(), out / "feature_spec.json")
+    shutil.copyfile(cfg.resolve_path("labels") / MAP, out / MAP)
+    (out / "README.md").write_text(_card(cfg, 1, counts), encoding="utf-8")
+    return out, counts
+
+
+def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
+    """Build the stage-2 folder from Phase 7 outputs (system stats, labels)."""
+    import json
+
+    out = staging_dir(cfg, 2)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    counts: dict[str, int] = {}
+    revs: set[str] = set()
+    for ds in DATASETS:
+        d = cfg.resolve_path("features") / ds
+        for f in sorted(d.glob("*_system.parquet")) if d.is_dir() else []:
+            df = pd.read_parquet(f)
+            revs.update(df["rf_revision"].astype(str).unique())
+            dst = out / "system_stats" / ds / f.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            df.to_parquet(dst, index=False)
+            counts[f"system_stats/{ds}"] = counts.get(f"system_stats/{ds}", 0) + len(df)
+    labels = cfg.resolve_path("labels") / "priority_labels.parquet"
+    if labels.is_file():
+        pl = pd.read_parquet(labels)
+        revs.update(pl["rf_revision"].astype(str).unique())
+        (out / "priority_labels").mkdir()
+        pl.to_parquet(out / "priority_labels" / "priority_labels.parquet", index=False)
+        counts["priority_labels"] = len(pl)
+        report = cfg.resolve_path("labels") / "priority_label_report.json"
+        if report.is_file():
+            shutil.copyfile(report, out / "priority_labels" / "report.json")
+    if not counts:
+        raise FileNotFoundError("no stage-2 data; run `critiq features --system` and `critiq labels priority` first")
+    if len(revs) != 1:
+        raise RuntimeError(f"stage-2 files were built with different RF revisions: {sorted(revs)}")
+    rf_revision = revs.pop()
+    (out / "stage2.json").write_text(json.dumps({"rf_revision": rf_revision}, indent=2) + "\n", encoding="utf-8")
+    write_json(feature_spec.as_dict(), out / "feature_spec.json")
+    (out / "README.md").write_text(_card(cfg, 2, counts, f"\nRF revision used: `{rf_revision}`.\n"), encoding="utf-8")
+    return out, counts
+
+
+def push_data(cfg: Config, stage: int, dry_run: bool = False) -> dict[str, Any]:
+    """Stage and (unless ``dry_run``) upload stage ``stage`` to the dataset repo."""
+    folder, counts = stage1(cfg) if stage == 1 else stage2(cfg)
+    result: dict[str, Any] = {"stage": stage, "folder": str(folder), "counts": counts, "commit": None}
+    if dry_run:
+        logger.info("dry run: staged %s", folder)
+        return result
+    from huggingface_hub import HfApi
+
+    rid = repo_id(cfg, "dataset_repo")
+    api = HfApi(token=hf_token())
+    api.create_repo(rid, repo_type="dataset", private=True, exist_ok=True)
+    msg = f"stage {stage} data: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())) + f" (cfg {cfg.hash()})"
+    info = api.upload_folder(folder_path=str(folder), repo_id=rid, repo_type="dataset", commit_message=msg)
+    result["commit"] = getattr(info, "oid", None)
+    logger.info("pushed stage %d to %s (%s)", stage, rid, result["commit"])
+    return result

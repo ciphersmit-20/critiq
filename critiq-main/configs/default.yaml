@@ -82,6 +82,18 @@ cost:
   horizon_cycles: 4
   label_pairs: 50000
 
+labeling:
+  fiu_map_min_coverage: 0.95          # fiu_process_map.csv must cover this share of FIU requests
+  rf_rows_per_actor_per_day: 2000     # RF training cap (applied in notebook 01)
+  # Transparent threshold rules. Used ONLY for MSR test-time sanity labels and for the
+  # `suggested_class` hint in the FIU candidate dump - never as training labels.
+  behavior_rules:
+    system: {max_iops: 20, min_small_write_share: 0.6}
+    latency_critical: {min_read_ratio: 0.7, max_mean_size_log2: 14, max_seq_score: 0.3, min_iops: 50}
+    interactive: {min_read_ratio: 0.5, max_mean_size_log2: 15, min_gap_cv: 1.0}
+    throughput: {min_seq_score: 0.6, min_mean_size_log2: 16, min_mbps: 5}
+    maintenance: {max_read_ratio: 0.3, min_mean_size_log2: 15, max_iops: 50}
+
 eval:
   percentiles: [50, 95, 99]
   safety_tolerance: 0.02

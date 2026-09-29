@@ -179,6 +179,72 @@ def cmd_features(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_labels_dump(cfg: Config, args: argparse.Namespace) -> int:
+    """Write FIU process candidates + blank map template (Phase 5)."""
+    from critiq.labeling.fiu_process_map import MAP, TEMPLATE, dump_candidates
+
+    path = dump_candidates(cfg)
+    print(f"[ok] {path}")
+    print(f"Next: the team copies {TEMPLATE} to {MAP} in {path.parent} and fills the class column "
+          "(latency_critical, interactive, throughput, maintenance, system). Claude does not fill it.")
+    return 0
+
+
+def cmd_labels_rules(cfg: Config, args: argparse.Namespace) -> int:
+    """MSR per-host behaviour-rule sanity report (test-only labels)."""
+    import pandas as pd
+
+    from critiq.labeling.behavior_rules import host_sanity_report
+    from critiq.reporting import write_table
+
+    d = cfg.resolve_path("features") / "msr"
+    files = sorted(d.glob("*_actor.parquet")) if d.is_dir() else []
+    if not files:
+        print("[missing] no MSR actor features; run `critiq features --dataset msr`")
+        return 1
+    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    rep = host_sanity_report(df, cfg.labeling.behavior_rules)
+    write_table(rep, cfg.resolve_path("research") / "results" / "tables", "msr_behavior_rules",
+                title="MSR behaviour-rule sanity report (test-only labels)")
+    print(rep.to_string(index=False))
+    return 0
+
+
+def cmd_labels_priority(cfg: Config, args: argparse.Namespace) -> int:
+    """Phase 7: RF classes, system stats with class mix, aux targets, priority labels."""
+    import json
+
+    from critiq.inference.hub_local import HubLocalClient
+    from critiq.labeling.stage2 import prepare_stage2
+
+    summary = prepare_stage2(cfg, HubLocalClient(cfg), n_jobs=args.jobs, max_cycles=args.max_cycles)
+    print(json.dumps(summary, indent=2))
+    rep = cfg.resolve_path("labels") / "priority_label_report.json"
+    if rep.is_file():
+        print(rep.read_text(encoding="utf-8"))
+    return 0
+
+
+def cmd_hub_push(cfg: Config, args: argparse.Namespace) -> int:
+    """Stage and push data to the private HF dataset repo."""
+    import json
+
+    from critiq.hub.push_data import push_data
+
+    print(json.dumps(push_data(cfg, args.stage, dry_run=args.dry_run), indent=2))
+    return 0
+
+
+def cmd_hub_pull(cfg: Config, args: argparse.Namespace) -> int:
+    """Download model weights from the HF model repo."""
+    import json
+
+    from critiq.hub.pull_models import pull_models
+
+    print(json.dumps(pull_models(cfg, args.revision, args.from_dir), indent=2))
+    return 0
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the top-level argparse parser."""
     p = argparse.ArgumentParser(prog="critiq", description="CritiQ v2 research tooling")
@@ -217,6 +283,27 @@ def build_arg_parser() -> argparse.ArgumentParser:
     fp.add_argument("--traces", nargs="+", default=None)
     fp.add_argument("--max-cycles", type=int, default=None)
     fp.set_defaults(func=cmd_features)
+
+    lp = sub.add_parser("labels", help="labelling tools")
+    lsub = lp.add_subparsers(dest="labels_command", required=True)
+    lsub.add_parser("dump-fiu-processes", help="FIU process candidates for human labelling").set_defaults(
+        func=cmd_labels_dump)
+    lsub.add_parser("msr-rules", help="MSR behaviour-rule sanity report").set_defaults(func=cmd_labels_rules)
+    lpp = lsub.add_parser("priority", help="system stats + aux targets + priority labels (needs the RF)")
+    lpp.add_argument("--jobs", type=int, default=-1)
+    lpp.add_argument("--max-cycles", type=int, default=None)
+    lpp.set_defaults(func=cmd_labels_priority)
+
+    hp = sub.add_parser("hub", help="Hugging Face data push / model pull")
+    hsub = hp.add_subparsers(dest="hub_command", required=True)
+    hpush = hsub.add_parser("push-data", help="push stage 1 or 2 data to the dataset repo")
+    hpush.add_argument("--stage", type=int, choices=[1, 2], required=True)
+    hpush.add_argument("--dry-run", action="store_true", help="stage files locally without uploading")
+    hpush.set_defaults(func=cmd_hub_push)
+    hpull = hsub.add_parser("pull-models", help="download weights from the model repo")
+    hpull.add_argument("--revision", default=None, help="override huggingface.model_revision")
+    hpull.add_argument("--from-dir", type=Path, default=None, help="register a local model folder instead")
+    hpull.set_defaults(func=cmd_hub_pull)
     return p
 
 

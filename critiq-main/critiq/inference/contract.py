@@ -30,7 +30,8 @@ from critiq.inference._vendor.critiq_models.feature_spec import (
 __all__ = [
     "ACTOR_FEATURES", "CLASSES", "FINGERPRINT_DIM", "N_CLASSES", "N_PRIORITIES", "POLICY_FEATURES",
     "SPEC_VERSION", "SYSTEM_STATS", "SYSTEM_WINDOWS", "ActorFeatures", "ActorInference", "CycleInference",
-    "FingerprintResult", "InferenceClient", "InferenceUnavailable", "ModelSpec", "feature_spec", "policy_input",
+    "FingerprintResult", "InferenceClient", "InferenceUnavailable", "ModelSpec", "actors_payload", "cycle_from_dict",
+    "feature_spec", "policy_input", "spec_from_dict",
 ]
 
 
@@ -111,11 +112,40 @@ class InferenceClient(Protocol):
     def spec(self) -> ModelSpec: ...
 
 
-def classify_outputs(proba: np.ndarray, actor_ids: list[int]) -> list[ActorInference]:
-    """Turn an (n, 5) probability matrix into per-actor class/confidence/margin."""
-    out: list[ActorInference] = []
-    for aid, p in zip(actor_ids, np.asarray(proba, dtype=np.float64), strict=True):
-        order = np.argsort(-p, kind="stable")
-        top, second = float(p[order[0]]), float(p[order[1]]) if len(p) > 1 else 0.0
-        out.append(ActorInference(int(aid), int(order[0]), top, top - second, [float(v) for v in p]))
-    return out
+def cycle_from_dict(d: dict[str, Any], latency_ms: float = 0.0, source: str = "") -> CycleInference:
+    """Build a :class:`CycleInference` from the API / ModelBundle JSON shape."""
+    fp = d.get("fingerprint")
+    fpr = None
+    if fp:
+        fpr = FingerprintResult(
+            fingerprint=[float(v) for v in fp["fingerprint"]], recon_error=float(fp["recon_error"]),
+            mahalanobis=float(fp["mahalanobis"]), nearest_cluster=int(fp["nearest_cluster"]),
+            pred_p99_log=float(fp["pred_p99_log"]), ood_flags={k: bool(v) for k, v in fp["ood_flags"].items()},
+        )
+    actors = [
+        ActorInference(
+            actor_id=int(a["actor_id"]), cls=int(a["class"]), confidence=float(a["confidence"]),
+            margin=float(a["margin"]), probabilities=[float(v) for v in a["probabilities"]],
+            priority=None if a.get("priority") is None else int(a["priority"]),
+            priority_probabilities=None if a.get("priority_probabilities") is None
+            else [float(v) for v in a["priority_probabilities"]],
+        )
+        for a in d.get("actors", [])
+    ]
+    return CycleInference(int(d["cycle_idx"]), actors, fpr, str(d.get("model_revision", "")), latency_ms, source)
+
+
+def spec_from_dict(d: dict[str, Any]) -> ModelSpec:
+    return ModelSpec(
+        spec_version=str(d["spec_version"]), model_revision=str(d["model_revision"]),
+        actor_features=list(d["actor_features"]), system_stats=list(d["system_stats"]),
+        policy_features=list(d["policy_features"]), classes=list(d["classes"]),
+        ood_thresholds={k: float(v) for k, v in d.get("ood_thresholds", {}).items()},
+        components={k: bool(v) for k, v in d.get("components", {}).items()},
+        extra={k: v for k, v in d.items() if k not in ModelSpec.__dataclass_fields__},
+    )
+
+
+def actors_payload(actors: list[ActorFeatures]) -> list[dict[str, Any]]:
+    """JSON shape of the actor list sent to the API / ModelBundle."""
+    return [{"actor_id": int(a.actor_id), "features": [float(v) for v in a.features]} for a in actors]

@@ -16,7 +16,7 @@ from pathlib import Path
 MAIN = Path(__file__).resolve().parents[1]
 SRC = MAIN.parent / "critiq-colab" / "critiq_models"
 DST = MAIN / "critiq" / "inference" / "_vendor" / "critiq_models"
-FILES = ("__init__.py", "architectures.py", "feature_spec.py", "io.py")
+FILES = ("__init__.py", "architectures.py", "feature_spec.py", "io.py", "runtime.py")
 
 
 def main() -> int:

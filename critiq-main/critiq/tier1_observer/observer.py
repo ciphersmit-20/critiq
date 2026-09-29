@@ -28,6 +28,7 @@ import pandas as pd
 
 from critiq.config import Config
 from critiq.inference.contract import ACTOR_FEATURES, SYSTEM_STATS
+from critiq.labeling.aux_targets import next_cycle_p99_log
 from critiq.sim.engine import Engine, RequestArrays
 from critiq.sim.runner import build_engine
 from critiq.tier1_observer.actor_features import compute_actor_features
@@ -198,9 +199,6 @@ def extract_system_stats(
                 eng.set_class(int(a), int(k))
         c = _next_cycle(obs, c, cyc)  # skipped cycles contain no arrivals
     eng.run()
-    lat_ms = eng.latency_us() / 1000.0
-    arr_cycle = req.ts // cyc
-    p99 = pd.Series(lat_ms).groupby(arr_cycle).quantile(0.99)
     cols = list(SYSTEM_STATS)
     if not rows_c:
         return pd.DataFrame(columns=["cycle_idx", "t_end_us", *cols, "aux_target"])
@@ -210,7 +208,7 @@ def extract_system_stats(
     df.insert(1, "t_end_us", (cycles + 1) * cyc)
     df.insert(2, "n_seen", np.asarray(rows_seen, dtype=np.int64))
     df.insert(3, "window_full", np.asarray(rows_full, dtype=bool))
-    df["aux_target"] = np.log1p(pd.Series(cycles + 1).map(p99).to_numpy(dtype=np.float64))
+    df["aux_target"] = next_cycle_p99_log(req.ts, eng.latency_us(), cyc, cycles)
     df["split"] = split_of_cycles(cfg, cycles, trace.duration_us, trace.dataset)
     df["dataset"] = trace.dataset
     df["trace_name"] = trace.name

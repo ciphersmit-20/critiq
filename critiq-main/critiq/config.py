@@ -26,7 +26,7 @@ DEFAULT_CONFIG_PATH: Path = PROJECT_ROOT / "configs" / "default.yaml"
 
 REQUIRED_SECTIONS: tuple[str, ...] = (
     "seed", "cycle_ms", "huggingface", "paths", "parsing", "features", "classes",
-    "split", "stabilizer", "guard", "rf_only_map", "feedback", "sim", "cost", "eval",
+    "split", "stabilizer", "guard", "rf_only_map", "feedback", "sim", "cost", "labeling", "eval",
 )
 
 

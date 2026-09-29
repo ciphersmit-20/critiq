@@ -60,7 +60,7 @@ class _Const:
 def test_vendored_model_code_matches_colab_copy() -> None:
     if not COLAB_MODELS.is_dir():
         pytest.skip("critiq-colab not checked out next to critiq-main")
-    for name in ("__init__.py", "architectures.py", "feature_spec.py", "io.py"):
+    for name in ("__init__.py", "architectures.py", "feature_spec.py", "io.py", "runtime.py"):
         a = hashlib.sha256((COLAB_MODELS / name).read_bytes()).hexdigest()
         b = hashlib.sha256((VENDOR / name).read_bytes()).hexdigest()
         assert a == b, f"{name} differs: run `python tools/sync_vendor.py`"
