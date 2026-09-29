@@ -1,0 +1,111 @@
+"""Loading parsed traces and slicing them by time or by train/val/test split."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pyarrow.dataset as pads
+
+from critiq.config import Config
+
+
+class TraceNotFound(FileNotFoundError):
+    """Raised when a processed trace is missing (run ``critiq parse`` first)."""
+
+
+@dataclass
+class Trace:
+    """One parsed trace (possibly a time slice of it)."""
+
+    dataset: str
+    name: str
+    events: pd.DataFrame
+    actor_map: pd.DataFrame
+    meta: dict[str, Any]
+
+    @property
+    def n_actors(self) -> int:
+        return len(self.actor_map)
+
+    @property
+    def span_bytes(self) -> int:
+        if self.events.empty:
+            return 1
+        return int((self.events["offset_bytes"] + self.events["size_bytes"]).max())
+
+    @property
+    def duration_us(self) -> int:
+        return int(self.meta.get("duration_s", 0) * 1e6)
+
+
+def processed_dir(cfg: Config, dataset: str) -> Path:
+    return cfg.resolve_path("processed") / dataset
+
+
+def list_traces(cfg: Config, dataset: str) -> list[str]:
+    """Names of parsed traces for ``dataset``."""
+    d = processed_dir(cfg, dataset)
+    return sorted(p.stem for p in d.glob("*.parquet")) if d.is_dir() else []
+
+
+def load_trace(
+    cfg: Config,
+    dataset: str,
+    name: str,
+    t0_us: int | None = None,
+    t1_us: int | None = None,
+    columns: list[str] | None = None,
+) -> Trace:
+    """Load ``[t0_us, t1_us)`` of a parsed trace (bounded memory via Parquet filters)."""
+    d = processed_dir(cfg, dataset)
+    path = d / f"{name}.parquet"
+    if not path.is_file():
+        raise TraceNotFound(f"{path} not found; run `critiq parse --dataset {dataset}` first")
+    ds = pads.dataset(path, format="parquet")
+    filt = None
+    if t0_us is not None:
+        filt = pads.field("ts_us") >= t0_us
+    if t1_us is not None:
+        f2 = pads.field("ts_us") < t1_us
+        filt = f2 if filt is None else (filt & f2)
+    table = ds.to_table(filter=filt, columns=columns)
+    events = table.to_pandas()
+    for c in ("dataset", "trace_name"):
+        if c in events:
+            events[c] = events[c].astype(str)
+    meta = json.loads((d / f"{name}_meta.json").read_text(encoding="utf-8"))
+    amap = pd.read_csv(d / f"{name}_actor_map.csv", keep_default_na=False)
+    return Trace(dataset, name, events.reset_index(drop=True), amap, meta)
+
+
+def split_bounds_us(cfg: Config, duration_us: int, dataset: str) -> dict[str, tuple[int, int]]:
+    """Time-based split boundaries for one trace (never random).
+
+    The hold-out dataset (``split.holdout_dataset``) is test-only.
+    Boundaries are aligned to whole cycles.
+    """
+    cyc = int(cfg.cycle_ms * 1000)
+    end = (duration_us // cyc + 1) * cyc
+    if dataset == cfg.split.holdout_dataset:
+        return {"train": (0, 0), "val": (0, 0), "test": (0, end)}
+    n_cyc = end // cyc
+    a = int(round(n_cyc * cfg.split.train)) * cyc
+    b = int(round(n_cyc * (cfg.split.train + cfg.split.val))) * cyc
+    return {"train": (0, a), "val": (a, b), "test": (b, end)}
+
+
+def split_of_cycles(cfg: Config, cycle_idx: np.ndarray, duration_us: int, dataset: str) -> np.ndarray:
+    """Split label ("train"/"val"/"test") for each cycle index."""
+    cyc = int(cfg.cycle_ms * 1000)
+    bounds = split_bounds_us(cfg, duration_us, dataset)
+    t = (np.asarray(cycle_idx, dtype=np.int64)) * cyc
+    out = np.full(len(t), "test", dtype=object)
+    for name in ("train", "val"):
+        lo, hi = bounds[name]
+        out[(t >= lo) & (t < hi)] = name
+    return out

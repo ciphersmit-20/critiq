@@ -54,9 +54,27 @@ feedback: {max_wait_ms: 500, ood_buffer_size: 20000}
 
 sim:
   device_profile: hdd
+  use_calibration: true               # use MSR-fitted HDD parameters once `critiq calibrate` has run
   hdd: {seek_ms_min: 0.5, seek_ms_max: 8.0, rotational_ms_avg: 4.17, transfer_mb_s: 120, sequential_threshold_bytes: 65536}
   ssd: {base_us_read: 80, base_us_write: 30, bandwidth_mb_s: 500, channels: 4}
   starvation_promote_ms: 500
+  # Scheduler parameters (spec Section 11; values not given by the spec are marked "assumed").
+  mq_deadline: {read_expire_ms: 500, write_expire_ms: 5000, writes_starved: 2, fifo_batch: 16}
+  kyber:
+    read_target_ms: 2
+    write_target_ms: 10
+    initial_depths: [256, 128, 64]      # Linux kyber defaults (read, sync write, other)
+    window_ms: 100                      # assumed latency-evaluation window
+    sync_write_max_bytes: 16384         # assumed: traces lack the sync flag
+  bfq:
+    weights: {0: 800, 1: 400, 2: 100}   # P3 = idle class
+    max_budget_requests: 16             # assumed
+    boost_idle_ms: 1000                 # assumed interactive-boost trigger
+    boost_factor: 3                     # assumed
+    boost_duration_ms: 300              # assumed
+  calibration:
+    min_idle_requests: 200              # skip hosts with fewer idle-arrival samples
+    target_correlation: 0.85
 
 cost:
   class_weights: {0: 0.40, 1: 0.25, 2: 0.15, 3: 0.10, 4: 0.10}
