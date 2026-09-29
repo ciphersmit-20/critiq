@@ -41,10 +41,12 @@ class Scheduler(ABC):
         """Number of queued requests."""
 
     def on_complete(self, rid: int, now: float) -> None:
-        """Hook: request ``rid`` finished at ``now``."""
+        """Hook: request ``rid`` finished at ``now`` (default: nothing to do)."""
+        return None
 
     def on_priority_change(self, actor: int, old: int, new: int, now: float) -> None:
-        """Hook: an actor's priority changed."""
+        """Hook: an actor's priority changed (default: nothing to do)."""
+        return None
 
     def clone(self) -> Scheduler:
         """Deep copy of the queue state, detached from the engine."""

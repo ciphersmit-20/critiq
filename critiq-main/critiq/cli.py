@@ -135,6 +135,50 @@ def cmd_parse(cfg: Config, args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_calibrate(cfg: Config, args: argparse.Namespace) -> int:
+    """Fit and validate the HDD model on MSR hosts (Phase 2)."""
+    from critiq.reporting import to_markdown
+    from critiq.sim.calibrate import calibrate_msr
+
+    df = calibrate_msr(cfg, args.traces, args.max_requests)
+    cols = ["trace", "host", "n_requests", "n_idle", "pearson", "spearman", "meets_target", "note"]
+    print(to_markdown(df[cols]))
+    print(f"{int(df['meets_target'].sum())}/{len(df)} hosts meet the correlation target.")
+    return 0
+
+
+def cmd_baseline(cfg: Config, args: argparse.Namespace) -> int:
+    """P50/P95/P99 for each scheduler on one trace segment (Phase 3)."""
+    from critiq.reporting import to_markdown, write_table
+    from critiq.sim.engine import RequestArrays
+    from critiq.sim.runner import baseline_table
+    from critiq.traces import load_trace
+
+    t0 = int(args.start_s * 1e6)
+    t1 = int((args.start_s + args.duration_s) * 1e6) if args.duration_s else None
+    tr = load_trace(cfg, args.dataset, args.trace, t0, t1)
+    ev = tr.events.assign(ts_us=tr.events["ts_us"] - t0)
+    df = baseline_table(cfg, RequestArrays.from_frame(ev), tr.n_actors, args.schedulers, tr.span_bytes)
+    write_table(df, cfg.resolve_path("research") / "results" / "tables", f"baseline_{args.dataset}_{args.trace}",
+                title=f"Baseline latency: {args.dataset}/{args.trace}")
+    print(to_markdown(df))
+    return 0
+
+
+def cmd_features(cfg: Config, args: argparse.Namespace) -> int:
+    """Per-actor features for every parsed trace (Phase 4)."""
+    from critiq.tier1_observer.observer import write_actor_features
+
+    datasets = list(DATASETS) if args.dataset == "all" else [args.dataset]
+    for ds in datasets:
+        try:
+            for path in write_actor_features(cfg, ds, args.traces, args.max_cycles):
+                print(f"[ok] {path}")
+        except FileNotFoundError as e:
+            print(f"[missing] {e}")
+    return 0
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the top-level argparse parser."""
     p = argparse.ArgumentParser(prog="critiq", description="CritiQ v2 research tooling")
@@ -154,6 +198,25 @@ def build_arg_parser() -> argparse.ArgumentParser:
     pp.add_argument("--max-devices", type=int, default=None, help="alibaba: keep first N devices")
     pp.add_argument("--time-window", default=None, help="alibaba: START:END seconds from trace start")
     pp.set_defaults(func=cmd_parse)
+
+    cp = sub.add_parser("calibrate", help="fit + validate the HDD model on MSR hosts")
+    cp.add_argument("--traces", nargs="+", default=None)
+    cp.add_argument("--max-requests", type=int, default=None, help="use only the first N requests per host")
+    cp.set_defaults(func=cmd_calibrate)
+
+    bp = sub.add_parser("baseline", help="latency percentiles per scheduler on one trace segment")
+    bp.add_argument("--dataset", choices=DATASETS, required=True)
+    bp.add_argument("--trace", required=True)
+    bp.add_argument("--start-s", type=float, default=0.0)
+    bp.add_argument("--duration-s", type=float, default=3600.0)
+    bp.add_argument("--schedulers", nargs="+", default=["noop", "mq_deadline", "kyber", "bfq"])
+    bp.set_defaults(func=cmd_baseline)
+
+    fp = sub.add_parser("features", help="extract per-actor features (Tier 1)")
+    fp.add_argument("--dataset", choices=[*DATASETS, "all"], default="all")
+    fp.add_argument("--traces", nargs="+", default=None)
+    fp.add_argument("--max-cycles", type=int, default=None)
+    fp.set_defaults(func=cmd_features)
     return p
 
 

@@ -59,3 +59,19 @@ def summarize(records: dict[str, np.ndarray], percentiles: Any, by: str | None =
         row.update(percentile_summary(lat[keys == k], percentiles))
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def baseline_table(
+    cfg: Config, req: RequestArrays, n_actors: int, schedulers: list[str], span_bytes: int | None = None
+) -> pd.DataFrame:
+    """P50/P95/P99 per scheduler, overall and per op (all actors at default priority)."""
+    rows = []
+    for name in schedulers:
+        eng = build_engine(cfg, req, name, n_actors, span_bytes)
+        eng.run()
+        rec = eng.records()
+        for label, mask in (("all", np.ones(len(req), bool)), ("read", req.op == 0), ("write", req.op == 1)):
+            row: dict[str, Any] = {"scheduler": name, "requests": label}
+            row.update(percentile_summary(rec["total_us"][mask], list(cfg.eval.percentiles)))
+            rows.append(row)
+    return pd.DataFrame(rows)
