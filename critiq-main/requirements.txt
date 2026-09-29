@@ -1,0 +1,7 @@
+# Phase 1 (parsing). Later phases append their dependencies here.
+numpy>=1.26
+pandas>=2.1
+pyarrow>=14
+pyyaml>=6
+pytest>=8
+ruff>=0.5

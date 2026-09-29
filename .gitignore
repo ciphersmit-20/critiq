@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Traces and derived data are large; they live on disk / the HF dataset repo, not git.
+critiq-main/data/**
+!critiq-main/data/**/
+!critiq-main/data/**/.gitkeep
+
+critiq-main/research/logs/*.log
+.env

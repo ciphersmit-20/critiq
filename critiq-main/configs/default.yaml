@@ -1,0 +1,71 @@
+seed: 42
+cycle_ms: 500
+
+huggingface:
+  dataset_repo: <hf-username>/critiq-v2-data      # private
+  model_repo: <hf-username>/critiq-v2-models
+  space_url: https://<hf-username>-critiq-v2-api.hf.space
+  model_revision: main                             # pin a commit hash for final experiments
+  inference_mode: hub_local                        # remote | hub_local
+  request_timeout_s: 10
+  max_retries: 3
+
+paths:
+  raw: data/raw
+  processed: data/processed
+  features: data/features
+  labels: data/labels
+  research: research
+
+parsing:
+  chunk_rows: 1000000
+  max_malformed_fraction: 0.01
+  # Alibaba timestamp unit. The public README is expected to say microseconds;
+  # confirm against the README shipped with your download before parsing.
+  alibaba_timestamp_unit: us                       # ns | us | ms | s
+
+features:
+  actor_window_s: 1.0
+  min_requests_per_actor: 8
+  seq_history: 8
+  small_write_bytes: 16384
+  system_windows: [16, 64, 256]
+  size_hist_bins_log2: [12, 13, 14, 15, 16, 17, 18, 20]
+
+classes: [latency_critical, interactive, throughput, maintenance, system]
+
+split: {train: 0.70, val: 0.15, test: 0.15, holdout_dataset: alibaba}   # by time, never random
+
+stabilizer: {consecutive_wins: 2, instant_switch_confidence: 0.8}
+
+guard:
+  cold_start_requests: 256
+  entropy_bypass_bits: 0.3
+  entropy_bypass_cycles: 5
+  low_confidence: 0.6
+  p0_share_limit: 0.6
+  hysteresis_cycles: 3
+  change_rf_only_cycles: 2
+  page_hinkley: {delta: 0.005, threshold: 50.0, signals: [iops, mean_size_log2, read_share]}
+
+rf_only_map: {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
+
+feedback: {max_wait_ms: 500, ood_buffer_size: 20000}
+
+sim:
+  device_profile: hdd
+  hdd: {seek_ms_min: 0.5, seek_ms_max: 8.0, rotational_ms_avg: 4.17, transfer_mb_s: 120, sequential_threshold_bytes: 65536}
+  ssd: {base_us_read: 80, base_us_write: 30, bandwidth_mb_s: 500, channels: 4}
+  starvation_promote_ms: 500
+
+cost:
+  class_weights: {0: 0.40, 1: 0.25, 2: 0.15, 3: 0.10, 4: 0.10}
+  starvation_penalty: 5.0
+  horizon_cycles: 4
+  label_pairs: 50000
+
+eval:
+  percentiles: [50, 95, 99]
+  safety_tolerance: 0.02
+  seeds: [42, 43, 44, 45, 46]
+  bootstrap_resamples: 2000

@@ -1,0 +1,176 @@
+"""Command-line interface: ``critiq <command>`` (or ``python -m critiq.cli``).
+
+Commands grow with each build phase. Currently available:
+
+* ``critiq data check``  — show which raw traces are present and how to get them;
+* ``critiq parse``       — parse raw traces into the unified Parquet schema.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from critiq import __version__
+from critiq.config import Config, load_config
+from critiq.parsers import PARSERS, ParseAbortError, ParseResult, make_parser
+from critiq.schema import DATASETS
+
+logger = logging.getLogger("critiq")
+
+DATA_INSTRUCTIONS: dict[str, str] = {
+    "msr": (
+        "MSR Cambridge block traces - SNIA IOTTA repository (http://iotta.snia.org), "
+        "Block I/O traces > 'MSR Cambridge Traces'. Extract the per-volume CSV files "
+        "(e.g. web_0.csv, prxy_0.csv; .csv.gz is also accepted) into {dir}"
+    ),
+    "fiu": (
+        "FIU block traces - SNIA IOTTA repository (http://iotta.snia.org), Block I/O traces > "
+        "FIU traces (SRCMap / IODedup). Extract the blkparse text files "
+        "(*.blkparse, optionally .gz) into {dir}. Also copy the README next to them."
+    ),
+    "alibaba": (
+        "Alibaba block traces - official release linked from https://github.com/alibaba/block-traces. "
+        "Place the CSV file(s) (.csv or .csv.gz) and the README into {dir}. "
+        "Use --max-devices / --time-window to parse a subset."
+    ),
+}
+
+
+def setup_logging(cfg: Config, verbose: bool = False) -> None:
+    """Log to stderr and append to ``research/logs/critiq.log``."""
+    log_dir = cfg.resolve_path("research") / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    for h in list(root.handlers):
+        root.removeHandler(h)
+        h.close()
+    sh = logging.StreamHandler(sys.stderr)
+    sh.setFormatter(fmt)
+    fh = logging.FileHandler(log_dir / "critiq.log", encoding="utf-8")
+    fh.setFormatter(fmt)
+    root.addHandler(sh)
+    root.addHandler(fh)
+
+
+def _parse_window(text: str | None) -> tuple[float, float] | None:
+    if text is None:
+        return None
+    try:
+        a, b = (float(x) for x in text.split(":"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("--time-window must look like START:END (seconds)") from None
+    if not 0 <= a < b:
+        raise argparse.ArgumentTypeError("--time-window needs 0 <= START < END")
+    return a, b
+
+
+def cmd_data_check(cfg: Config, args: argparse.Namespace) -> int:
+    """Report presence of raw trace files per dataset, with acquisition instructions."""
+    raw_root = cfg.resolve_path("raw")
+    missing = 0
+    for ds in DATASETS:
+        d = raw_root / ds
+        files = PARSERS[ds].discover(d) if d.is_dir() else []
+        if files:
+            size_gb = sum(f.stat().st_size for f in files) / 1e9
+            print(f"[ok]      {ds:8s} {len(files):4d} file(s), {size_gb:.2f} GB in {d}")
+        else:
+            missing += 1
+            print(f"[missing] {ds:8s} no trace files in {d}")
+            print("          " + DATA_INSTRUCTIONS[ds].format(dir=d))
+    if missing:
+        print("\nOnly download from the official sources above; never use unofficial mirrors.")
+    return 0
+
+
+def _print_summary(results: list[ParseResult], failures: list[tuple[str, str]]) -> None:
+    if results:
+        hdr = (
+            f"{'dataset':8s} {'trace':28s} {'rows':>12s} {'malformed':>10s} {'mal%':>7s} "
+            f"{'actors':>7s} {'dur_s':>10s} {'sorted':>6s}"
+        )
+        print("\n" + hdr)
+        print("-" * len(hdr))
+        for r in results:
+            print(
+                f"{r.dataset:8s} {r.trace_name[:28]:28s} {r.rows_valid:12d} {r.rows_malformed:10d} "
+                f"{100 * r.malformed_fraction:6.3f}% {r.n_actors:7d} {r.duration_s:10.1f} "
+                f"{'yes' if r.globally_sorted else 'NO':>6s}"
+            )
+        print(f"\n{len(results)} trace(s) parsed, {sum(r.rows_valid for r in results):,} requests total.")
+    for name, msg in failures:
+        print(f"[aborted] {name}: {msg}")
+
+
+def cmd_parse(cfg: Config, args: argparse.Namespace) -> int:
+    """Parse raw traces for one or all datasets."""
+    datasets = list(DATASETS) if args.dataset == "all" else [args.dataset]
+    results: list[ParseResult] = []
+    failures: list[tuple[str, str]] = []
+    for ds in datasets:
+        raw_dir = cfg.resolve_path("raw") / ds
+        files = [Path(f) for f in args.files] if args.files else PARSERS[ds].discover(raw_dir)
+        if not files:
+            print(f"[missing] {ds}: no trace files in {raw_dir}")
+            print("          " + DATA_INSTRUCTIONS[ds].format(dir=raw_dir))
+            continue
+        parser = make_parser(
+            ds, cfg,
+            max_devices=args.max_devices if ds == "alibaba" else None,
+            time_window_s=_parse_window(args.time_window) if ds == "alibaba" else None,
+            chunk_rows=args.chunk_rows,
+        )
+        out_dir = cfg.resolve_path("processed") / ds
+        for f in files:
+            try:
+                results.append(parser.parse(f, out_dir))
+            except ParseAbortError as e:
+                failures.append((f.name, f"{e} | {e.report['malformed_by_reason']}"))
+    _print_summary(results, failures)
+    return 1 if failures else 0
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Build the top-level argparse parser."""
+    p = argparse.ArgumentParser(prog="critiq", description="CritiQ v2 research tooling")
+    p.add_argument("--version", action="version", version=f"critiq {__version__}")
+    p.add_argument("--config", type=Path, default=None, help="config YAML (default configs/default.yaml)")
+    p.add_argument("-v", "--verbose", action="store_true")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    data = sub.add_parser("data", help="raw data utilities")
+    data_sub = data.add_subparsers(dest="data_command", required=True)
+    data_sub.add_parser("check", help="check raw traces are present").set_defaults(func=cmd_data_check)
+
+    pp = sub.add_parser("parse", help="parse raw traces to Parquet")
+    pp.add_argument("--dataset", choices=[*DATASETS, "all"], default="all")
+    pp.add_argument("--files", nargs="+", help="explicit trace files (default: all in data/raw/<dataset>)")
+    pp.add_argument("--chunk-rows", type=int, default=None, help="override parsing.chunk_rows")
+    pp.add_argument("--max-devices", type=int, default=None, help="alibaba: keep first N devices")
+    pp.add_argument("--time-window", default=None, help="alibaba: START:END seconds from trace start")
+    pp.set_defaults(func=cmd_parse)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the ``critiq`` console script."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # Windows consoles are often cp1252
+    args = build_arg_parser().parse_args(argv)
+    cfg = load_config(args.config)
+    setup_logging(cfg, args.verbose)
+    try:
+        return int(args.func(cfg, args))
+    except argparse.ArgumentTypeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
