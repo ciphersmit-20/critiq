@@ -1,0 +1,17 @@
+name: main_comparison
+description: >
+  Headline result. Linux-like schedulers vs BFQ with a static class map vs BFQ + CritiQ,
+  on the test period of every FIU and MSR trace and on the Alibaba hold-out subset.
+  Each seed draws a different segment start inside the test period.
+segments:
+  - {dataset: fiu, traces: all, period: test, segment_s: 600}
+  - {dataset: msr, traces: all, period: test, segment_s: 600}
+  - {dataset: alibaba, traces: all, period: test, segment_s: 600}
+seeds: eval            # use eval.seeds from the config
+arms:
+  - {name: noop, scheduler: noop, policy: baseline}
+  - {name: mq_deadline, scheduler: mq_deadline, policy: baseline}
+  - {name: kyber, scheduler: kyber, policy: baseline}
+  - {name: bfq, scheduler: bfq, policy: baseline}
+  - {name: bfq_static_rf, scheduler: bfq, policy: static_rf}
+  - {name: bfq_critiq, scheduler: bfq, policy: critiq}

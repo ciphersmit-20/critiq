@@ -1,0 +1,8 @@
+name: api_consistency
+description: >
+  Remote (HF Space) vs hub_local: the full pipeline must make identical decisions
+  (Guard mode, classes, priorities) on every cycle of the sampled segments (>= 500 cycles total).
+  Needs a running Space (huggingface.space_url) and pulled models.
+segments:
+  - {dataset: fiu, traces: first, period: test, segment_s: 300}
+seeds: [42]

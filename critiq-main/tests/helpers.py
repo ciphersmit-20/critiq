@@ -64,7 +64,12 @@ def make_models(root: Path, seed: int = 0, with_vae: bool = True, with_mlp: bool
     y = (X[:, 0] > 0.5).astype(int) * 2 + (X[:, 3] > 0.5).astype(int)
     rf = RandomForestClassifier(n_estimators=10, max_depth=4, random_state=seed).fit(X, y)
     mio.save_rf(rf, root / "rf", {"feature_order": list(ACTOR_FEATURES), "classes": [0, 1, 2, 3, 4]})
-    mio.save_json({"macro_f1": 0.5}, root / "rf" / "metrics.json")
+    cm = np.zeros((5, 5), int)
+    np.add.at(cm, (y, rf.predict(X)), 1)
+    mio.save_json({"macro_f1": 0.5, "latency_critical_recall": 0.5, "confusion_matrix": cm.tolist(),
+                   "feature_importance": dict(zip(ACTOR_FEATURES, rf.feature_importances_.tolist(), strict=True)),
+                   "targets": {"macro_f1": 0.85, "latency_critical_recall": 0.9},
+                   "targets_missed": ["macro_f1", "latency_critical_recall"]}, root / "rf" / "metrics.json")
     if with_vae:
         for sub in ("vae", "vae_plain"):
             vae = BetaVAE()

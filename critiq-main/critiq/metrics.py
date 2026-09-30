@@ -7,6 +7,9 @@ schedulers being compared.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -82,4 +85,32 @@ def summary_row(req: pd.DataFrame, percentiles: list[int] | tuple[int, ...] = (5
             out[f"{cls}_p{p}_ms"] = float(row[f"p{p}_ms"])
     out.update(throughput(req))
     out["jain"] = fairness(req)
+    return out
+
+
+def cached_run_metrics(run_dir: Path, percentiles: list[int] | tuple[int, ...] = (50, 95, 99)) -> dict:
+    """Per-run metrics (per-class percentiles, throughput, fairness, max wait, mode share), cached in
+    ``<run_dir>/metrics.json`` and recomputed when ``requests.parquet`` is newer."""
+    run_dir = Path(run_dir)
+    cache = run_dir / "metrics.json"
+    src = run_dir / "requests.parquet"
+    if cache.is_file() and cache.stat().st_mtime >= src.stat().st_mtime:
+        data = json.loads(cache.read_text(encoding="utf-8"))
+        if data.get("percentiles") == list(percentiles):
+            return data
+    req = pd.read_parquet(src, columns=["ts_us", "actor_id", "size_bytes", "finish_us", "wait_us", "total_us",
+                                        "eval_cls"])
+    pc = per_class_percentiles(req, percentiles)
+    out = {
+        "percentiles": list(percentiles),
+        "per_class": pc.to_dict("records"),
+        **throughput(req),
+        "jain": fairness(req),
+        "max_wait_ms": max_wait_by_class(req).set_index("cls")["max_wait_ms"].to_dict(),
+    }
+    cyc = run_dir / "cycles.parquet"
+    if cyc.is_file():
+        c = pd.read_parquet(cyc, columns=["mode"])
+        out["mode_share"] = c["mode"].value_counts(normalize=True).to_dict()
+    cache.write_text(json.dumps(out, indent=2, default=float), encoding="utf-8")
     return out

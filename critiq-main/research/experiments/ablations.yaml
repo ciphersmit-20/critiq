@@ -1,0 +1,16 @@
+name: ablations
+description: >
+  Which parts of CritiQ matter. Same segments as main_comparison (FIU + MSR test periods),
+  full CritiQ vs one component removed at a time. plain_ae needs the vae_plain/ model.
+segments:
+  - {dataset: fiu, traces: all, period: test, segment_s: 600}
+  - {dataset: msr, traces: all, period: test, segment_s: 600}
+seeds: eval
+arms:
+  - {name: bfq, scheduler: bfq, policy: baseline}
+  - {name: bfq_critiq, scheduler: bfq, policy: critiq}
+  - {name: no_vae, scheduler: bfq, policy: critiq, ablation: no_vae}
+  - {name: plain_ae, scheduler: bfq, policy: critiq, ablation: plain_ae}
+  - {name: single_window, scheduler: bfq, policy: critiq, ablation: single_window}
+  - {name: no_guard, scheduler: bfq, policy: critiq, ablation: no_guard}
+  - {name: no_change_detector, scheduler: bfq, policy: critiq, ablation: no_change_detector}

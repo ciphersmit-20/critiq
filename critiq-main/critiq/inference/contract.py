@@ -21,6 +21,7 @@ from critiq.inference._vendor.critiq_models.feature_spec import (
     N_CLASSES,
     N_PRIORITIES,
     POLICY_FEATURES,
+    PRIORITIES,
     SPEC_VERSION,
     SYSTEM_STATS,
     SYSTEM_WINDOWS,
@@ -28,7 +29,7 @@ from critiq.inference._vendor.critiq_models.feature_spec import (
 )
 
 __all__ = [
-    "ACTOR_FEATURES", "CLASSES", "FINGERPRINT_DIM", "N_CLASSES", "N_PRIORITIES", "POLICY_FEATURES",
+    "ACTOR_FEATURES", "CLASSES", "FINGERPRINT_DIM", "N_CLASSES", "N_PRIORITIES", "POLICY_FEATURES", "PRIORITIES",
     "SPEC_VERSION", "SYSTEM_STATS", "SYSTEM_WINDOWS", "ActorFeatures", "ActorInference", "CycleInference",
     "FingerprintResult", "InferenceClient", "InferenceUnavailable", "ModelSpec", "actors_payload", "cycle_from_dict",
     "feature_spec", "policy_input", "spec_from_dict",

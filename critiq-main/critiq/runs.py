@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,7 @@ def git_commit(root: Path) -> str:
 def make_run_id(meta: dict[str, Any]) -> str:
     parts = [meta.get("dataset"), meta.get("trace"), meta.get("segment", "all"), meta.get("scheduler"),
              meta.get("policy"), meta.get("ablation") or "none", f"s{meta.get('seed', 0)}"]
-    return "__".join(str(p).replace("/", "-") for p in parts)
+    return "__".join(re.sub(r"[^A-Za-z0-9._+=-]", "-", str(p)) for p in parts)  # safe on every filesystem
 
 
 def runs_root(cfg: Config) -> Path:

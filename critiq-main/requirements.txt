@@ -1,7 +1,30 @@
-# Phase 1 (parsing). Later phases append their dependencies here.
-numpy>=1.26
+# Core: parsing, simulation, features, labels
+numpy>=1.26,<2
 pandas>=2.1
 pyarrow>=14
 pyyaml>=6
+scipy>=1.11
+joblib>=1.3
+
+# Models (hub_local inference). scikit-learn must match the version the RF was trained
+# with in Colab (see critiq-colab/tools/build_notebooks.py and hf_space/requirements.txt).
+scikit-learn==1.7.1
+skops==0.16.0
+safetensors>=0.4
+torch>=2.2
+huggingface_hub>=0.34
+
+# Remote inference, dashboard, figures
+requests>=2.31
+streamlit>=1.28
+plotly>=5.18
+matplotlib>=3.8
+
+# Tests and tooling
 pytest>=8
 ruff>=0.5
+fastapi>=0.115
+httpx>=0.27
+nbformat>=5.9
+nbclient>=0.10
+ipykernel>=6.29

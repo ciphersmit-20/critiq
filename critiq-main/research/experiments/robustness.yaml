@@ -1,0 +1,19 @@
+name: robustness
+description: >
+  Safety tests. Pass = CritiQ's P99 (latency-critical requests, or all requests when the
+  segment has none) is no worse than plain BFQ's P99 x (1 + eval.safety_tolerance).
+  The homogeneous test uses a 1% tolerance and also expects mostly BYPASS.
+seeds: eval
+tests:
+  - {name: cold_start, kind: cold_start, dataset: fiu, traces: all, seconds: 10}
+  - {name: unseen_alibaba, kind: segment, dataset: alibaba, traces: all, period: test, segment_s: 600}
+  - {name: sudden_shift, kind: shift, dataset: fiu, traces: all, period: test, segment_s: 120, at_s: 60,
+     shift_class: maintenance}
+  - {name: homogeneous, kind: homogeneous, dataset: msr, traces: all, period: test, segment_s: 300,
+     tolerance: 0.01}
+  - {name: all_critical, kind: all_critical, dataset: fiu, traces: all, period: test, segment_s: 300}
+  - {name: complex_mix, kind: mix, dataset: msr, n_traces: [5, 10], period: test, segment_s: 300}
+  - {name: simulator_fidelity, kind: calibration}
+arms:
+  - {name: bfq, scheduler: bfq, policy: baseline}
+  - {name: bfq_critiq, scheduler: bfq, policy: critiq}

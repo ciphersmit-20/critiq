@@ -279,6 +279,45 @@ def cmd_dashboard(cfg: Config, args: argparse.Namespace) -> int:
     return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port)])
 
 
+CALCULATIONS = ("latency_stats", "significance", "fairness_throughput", "robustness_eval", "overhead",
+                "make_tables", "make_figures", "make_summary")
+
+
+def cmd_experiment(cfg: Config, args: argparse.Namespace) -> int:
+    """Run one experiment from research/experiments (or all of them)."""
+    import json
+
+    from critiq.experiments import EXPERIMENTS, run_experiment
+
+    names = list(EXPERIMENTS) if args.name == "all" else [args.name]
+    for n in names:
+        print(json.dumps(run_experiment(cfg, n, mode=args.mode, n_jobs=args.jobs, force=args.force), indent=2))
+    return 0
+
+
+def cmd_calc(cfg: Config, args: argparse.Namespace) -> int:
+    """Run calculation scripts from research/calculations (in dependency order for 'all')."""
+    import os
+    import runpy
+
+    names = list(CALCULATIONS) if args.name == "all" else [args.name]
+    if cfg.source:
+        os.environ.setdefault("CRITIQ_CONFIG", str(cfg.source))
+    os.environ.setdefault("CRITIQ_ROOT", str(cfg.root))
+    for n in names:
+        path = cfg.resolve_path("research") / "calculations" / f"{n}.py"
+        if not path.is_file():
+            print(f"error: no calculation script {path}", file=sys.stderr)
+            return 2
+        print(f"== {n}")
+        try:
+            runpy.run_path(str(path), run_name="__main__")
+        except SystemExit as e:
+            if e.code not in (0, None):
+                return int(e.code)
+    return 0
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the top-level argparse parser."""
     p = argparse.ArgumentParser(prog="critiq", description="CritiQ v2 research tooling")
@@ -354,6 +393,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
     dp = sub.add_parser("dashboard", help="open the Streamlit simulation view")
     dp.add_argument("--port", type=int, default=8501)
     dp.set_defaults(func=cmd_dashboard)
+
+    ep = sub.add_parser("experiment", help="run an experiment defined in research/experiments")
+    ep.add_argument("name", choices=["main_comparison", "ablations", "robustness", "api_consistency", "all"])
+    ep.add_argument("--mode", default=None, choices=["remote", "hub_local"])
+    ep.add_argument("--jobs", type=int, default=1, help="parallel segments (joblib)")
+    ep.add_argument("--force", action="store_true", help="re-run segments that already have results")
+    ep.set_defaults(func=cmd_experiment)
+
+    calc = sub.add_parser("calc", help="run a calculation script from research/calculations")
+    calc.add_argument("name", choices=[*CALCULATIONS, "all"])
+    calc.set_defaults(func=cmd_calc)
     return p
 
 
