@@ -1,0 +1,12 @@
+# Versions must match the ones the models were trained with (see notebooks' setup cell);
+# scikit-learn in particular must match for the skops RF file to load.
+--extra-index-url https://download.pytorch.org/whl/cpu
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+numpy==1.26.4
+scikit-learn==1.7.1
+skops==0.16.0
+safetensors==0.5.3
+torch==2.7.1+cpu
+huggingface_hub==0.34.3

@@ -13,3 +13,4 @@ critiq-main/data/**
 
 critiq-main/research/logs/*.log
 .env
+critiq-colab/hf_space/app/critiq_models/

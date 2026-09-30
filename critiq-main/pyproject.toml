@@ -20,6 +20,7 @@ critiq = "critiq.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: end-to-end tests that take a minute or more"]
 
 [tool.ruff]
 line-length = 120
