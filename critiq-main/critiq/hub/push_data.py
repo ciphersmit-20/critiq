@@ -8,7 +8,8 @@
 
 Every push stages files under ``data/hub_staging/stage<N>/``, writes a dataset
 card (row counts, splits, config hash, date) and uploads the folder. The token
-comes from the ``HF_TOKEN`` environment variable only. ``dry_run`` stages
+comes from the ``HF_TOKEN`` environment variable or the login saved by
+``hf auth login`` (never hard-coded, never logged). ``dry_run`` stages
 without uploading.
 """
 
@@ -39,10 +40,14 @@ class HubConfigError(RuntimeError):
 
 
 def hf_token() -> str:
-    """Return ``HF_TOKEN`` from the environment (never hard-coded, never logged)."""
+    """Token from ``HF_TOKEN`` or the saved ``hf auth login`` (never hard-coded, never logged)."""
     tok = os.environ.get("HF_TOKEN", "").strip()
     if not tok:
-        raise HubConfigError("set the HF_TOKEN environment variable (a Hugging Face write token)")
+        from huggingface_hub import get_token
+
+        tok = (get_token() or "").strip()
+    if not tok:
+        raise HubConfigError("log in with `hf auth login` (a Hugging Face write token) or set HF_TOKEN")
     return tok
 
 

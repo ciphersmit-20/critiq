@@ -97,6 +97,7 @@ def test_placeholder_repo_and_missing_token_rejected(cfg, monkeypatch) -> None:
     from critiq.hub.push_data import hf_token
 
     monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr("huggingface_hub.get_token", lambda: None)
     with pytest.raises(HubConfigError, match="HF_TOKEN"):
         hf_token()
 

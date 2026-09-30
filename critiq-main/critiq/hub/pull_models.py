@@ -55,7 +55,9 @@ def pull_models(cfg: Config, revision: str | None = None, from_dir: Path | None 
     from huggingface_hub import HfApi, snapshot_download
 
     rid = repo_id(cfg, "model_repo")
-    token = os.environ.get("HF_TOKEN") or None
+    from huggingface_hub import get_token
+
+    token = os.environ.get("HF_TOKEN") or get_token() or None
     commit = HfApi(token=token).model_info(rid, revision=rev).sha
     dest = models_root(cfg) / str(commit)
     snapshot_download(rid, revision=commit, local_dir=str(dest), token=token)

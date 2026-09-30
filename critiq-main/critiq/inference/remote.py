@@ -4,7 +4,8 @@
 backoff. Any failure after the last retry raises
 :class:`~critiq.inference.contract.InferenceUnavailable`, which the Guard
 turns into RF-ONLY (if the RF is available locally) or BYPASS.
-If ``HF_TOKEN`` is set it is sent as a bearer token (needed for private Spaces).
+If a token is available (``HF_TOKEN`` or ``hf auth login``) it is sent as a bearer
+token (needed for private Spaces).
 """
 
 from __future__ import annotations
@@ -45,6 +46,10 @@ class RemoteClient:
         self.backoff_s = backoff_s
         self.session = session or requests.Session()
         token = os.environ.get("HF_TOKEN", "").strip()
+        if not token:
+            from huggingface_hub import get_token
+
+            token = (get_token() or "").strip()
         if token:
             self.session.headers["Authorization"] = f"Bearer {token}"
         self.latencies_ms: list[float] = []
