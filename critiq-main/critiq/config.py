@@ -182,6 +182,9 @@ def validate_config(data: Mapping[str, Any]) -> None:
     check(list(bins) == sorted(bins), "features.size_hist_bins_log2 must be ascending")
 
     check(len(data["classes"]) == 5, "classes must list exactly 5 classes")
+    check(data["labeling"].get("label_source", "fiu_process_map") in ("fiu_process_map", "msr_behavior_rules"),
+          "labeling.label_source must be fiu_process_map | msr_behavior_rules")
+    check(0 <= float(data["split"].get("holdout_fraction", 0.2)) < 1, "split.holdout_fraction must be in [0, 1)")
 
     split = data["split"]
     total = sum(float(split.get(k, 0)) for k in ("train", "val", "test"))

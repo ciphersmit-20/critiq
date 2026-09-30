@@ -34,7 +34,7 @@ from critiq.segments import (
     seeded_segment,
     splice,
 )
-from critiq.traces import Trace, list_traces
+from critiq.traces import Trace, holdout_traces, list_traces
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +76,8 @@ def _traces(cfg: Config, dataset: str, which: Any) -> list[str]:
         return names
     if which == "first":
         return names[:1]
+    if which == "holdout":
+        return sorted(holdout_traces(cfg, dataset))
     return [t for t in which if t in names]
 
 
@@ -102,9 +104,11 @@ def plan(cfg: Config, name: str) -> list[Job]:
                     pick = sorted(rng.choice(names, size=n, replace=False).tolist())
                     jobs.append(Job(name, t["name"], kind, t["dataset"], pick, s, dict(t)))
             continue
-        for tr in _traces(cfg, t["dataset"], t.get("traces")):
-            for s in (seeds[:1] if kind == "cold_start" else seeds):
-                jobs.append(Job(name, t["name"], kind, t["dataset"], [tr], s, dict(t)))
+        datasets = t["dataset"] if isinstance(t["dataset"], list) else [t["dataset"]]
+        for ds in datasets:
+            for tr in _traces(cfg, ds, t.get("traces")):
+                for s in (seeds[:1] if kind == "cold_start" else seeds):
+                    jobs.append(Job(name, t["name"], kind, ds, [tr], s, dict(t)))
     return jobs
 
 

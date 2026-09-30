@@ -30,7 +30,7 @@ from critiq.labeling.behavior_rules import apply_rules
 from critiq.labeling.fiu_process_map import MAP, label_actor_features, load_process_map
 from critiq.reporting import write_json
 from critiq.schema import DATASETS
-from critiq.traces import list_traces, load_trace, split_bounds_us
+from critiq.traces import holdout_traces, list_traces, load_trace, split_bounds_us
 
 logger = logging.getLogger(__name__)
 
@@ -84,17 +84,19 @@ def _splits(cfg: Config) -> dict[str, Any]:
         for name in list_traces(cfg, ds):
             meta = load_trace(cfg, ds, name, 0, 1).meta
             out[f"{ds}/{name}"] = {k: list(v) for k, v in
-                                   split_bounds_us(cfg, int(meta["duration_s"] * 1e6), ds).items()}
+                                   split_bounds_us(cfg, int(meta["duration_s"] * 1e6), ds, name).items()}
     return out
 
 
 def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
-    """Build the stage-1 folder; requires Phase 4 features and the team's FIU map."""
+    """Build the stage-1 folder; requires Phase 4 features (and the team's FIU map when
+    ``labeling.label_source`` is ``fiu_process_map``)."""
     out = staging_dir(cfg, 1)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    mapping = load_process_map(cfg)
+    source = str(cfg.labeling.get("label_source", "fiu_process_map"))
+    mapping = load_process_map(cfg) if source == "fiu_process_map" else None
     counts: dict[str, int] = {}
     rules = cfg.labeling.behavior_rules
     for ds in DATASETS:
@@ -102,10 +104,12 @@ def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
         files = sorted(d.glob("*_actor.parquet")) if d.is_dir() else []
         for f in files:
             df = pd.read_parquet(f)
-            if ds == "fiu":
+            if ds == "fiu" and mapping is not None:
                 df = label_actor_features(df, mapping)
             elif ds == "msr":
                 df["rule_class"] = apply_rules(df, rules)[0]
+                if source == "msr_behavior_rules":
+                    df["label"] = df["rule_class"]
             dst = out / "actor_features" / ds / f.name
             dst.parent.mkdir(parents=True, exist_ok=True)
             df.to_parquet(dst, index=False)
@@ -114,8 +118,15 @@ def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
         raise FileNotFoundError("no actor features found; run `critiq features` first")
     write_json(_splits(cfg), out / "splits.json")
     write_json(feature_spec.as_dict(), out / "feature_spec.json")
-    shutil.copyfile(cfg.resolve_path("labels") / MAP, out / MAP)
-    (out / "README.md").write_text(_card(cfg, 1, counts), encoding="utf-8")
+    train_ds = "fiu" if source == "fiu_process_map" else "msr"
+    write_json({"label_source": source, "train_dataset": train_ds,
+                "holdout_traces": {ds: sorted(holdout_traces(cfg, ds)) for ds in DATASETS}},
+               out / "label_source.json")
+    if mapping is not None:
+        shutil.copyfile(cfg.resolve_path("labels") / MAP, out / MAP)
+    note = "" if source == "fiu_process_map" else (
+        "\n**Labels:** MSR actor-windows labelled by transparent behaviour rules (FIU unavailable).\n")
+    (out / "README.md").write_text(_card(cfg, 1, counts, note), encoding="utf-8")
     return out, counts
 
 

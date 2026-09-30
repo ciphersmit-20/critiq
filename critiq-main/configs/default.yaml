@@ -2,9 +2,9 @@ seed: 42
 cycle_ms: 500
 
 huggingface:
-  dataset_repo: <hf-username>/critiq-v2-data      # private
-  model_repo: <hf-username>/critiq-v2-models
-  space_url: https://<hf-username>-critiq-v2-api.hf.space
+  dataset_repo: spinaprinceps/critiq-v2-data      # private
+  model_repo: spinaprinceps/critiq-v2-models
+  space_url: https://spinaprinceps-critiq-v2-api.hf.space
   model_revision: main                             # pin a commit hash for final experiments
   inference_mode: hub_local                        # remote | hub_local
   request_timeout_s: 10
@@ -34,7 +34,13 @@ features:
 
 classes: [latency_critical, interactive, throughput, maintenance, system]
 
-split: {train: 0.70, val: 0.15, test: 0.15, holdout_dataset: alibaba}   # by time, never random
+split:                                # by time, never random
+  train: 0.70
+  val: 0.15
+  test: 0.15
+  holdout_dataset: alibaba            # whole dataset test-only (skipped when not downloaded)
+  holdout_traces: {msr: auto}         # MSR-only build: ~20% of MSR servers never seen in training
+  holdout_fraction: 0.2
 
 stabilizer: {consecutive_wins: 2, instant_switch_confidence: 0.8}
 
@@ -83,10 +89,16 @@ cost:
   label_pairs: 50000
 
 labeling:
+  # Where the Random Forest's class labels come from:
+  #   fiu_process_map    - the spec's design: FIU process names mapped to classes by the team
+  #   msr_behavior_rules - MSR-only build (FIU unavailable): the threshold rules below label each
+  #                        actor-window. The RF then learns the rules back, so its accuracy is not
+  #                        evidence of learning; this is reported as a limitation.
+  label_source: msr_behavior_rules
   fiu_map_min_coverage: 0.95          # fiu_process_map.csv must cover this share of FIU requests
   rf_rows_per_actor_per_day: 2000     # RF training cap (applied in notebook 01)
-  # Transparent threshold rules. Used ONLY for MSR test-time sanity labels and for the
-  # `suggested_class` hint in the FIU candidate dump - never as training labels.
+  # Transparent threshold rules: MSR training labels when label_source = msr_behavior_rules;
+  # otherwise only MSR test-time sanity labels and the FIU candidate dump's suggestions.
   behavior_rules:
     system: {max_iops: 20, min_small_write_share: 0.6}
     latency_critical: {min_read_ratio: 0.7, max_mean_size_log2: 14, max_seq_score: 0.3, min_iops: 50}

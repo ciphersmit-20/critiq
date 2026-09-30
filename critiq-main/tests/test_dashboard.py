@@ -28,6 +28,7 @@ def test_dashboard_runs_simulation_and_shows_saved_runs(tmp_path, monkeypatch) -
     save_run(cfg, run_critiq(tr, cfg, HubLocalClient(cfg), max_cycles=30), "demo")
 
     data = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+    data["huggingface"]["space_url"] = "https://<hf-username>-critiq-v2-api.hf.space"  # no network in tests
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(yaml.safe_dump(data), encoding="utf-8")
     monkeypatch.setenv("CRITIQ_CONFIG", str(cfg_path))

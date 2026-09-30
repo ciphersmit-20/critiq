@@ -3,6 +3,44 @@
 A learned, seven-tier disk I/O prioritisation system, evaluated by trace-driven simulation
 (final-year major project, SIT Tumakuru, ISE, 2025–26).
 
+## Quick start: run the whole project on a new laptop
+
+Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk**, no GPU.
+
+1. Get the code:
+
+   ```bash
+   git clone https://github.com/spinaprinceps/CritQ.git
+   cd CritQ/critiq-main
+   python -m pip install -e .
+   ```
+
+2. Put the **MSR Cambridge** trace files (`.csv` or `.csv.gz`, as downloaded — do not rename or
+   convert) into `CritQ/critiq-main/data/raw/msr/`. 5–10 volumes is a good first run.
+3. Log in to Hugging Face **yourself** (paste a *Write* token from huggingface.co → Settings →
+   Access Tokens; never share it in chat or commit it):
+
+   ```bash
+   python -c "from huggingface_hub import login; login(token=input('Paste token: ').strip(), add_to_git_credential=False)"
+   ```
+
+4. Run everything (leave the laptop plugged in; it can take several hours):
+
+   ```bash
+   python -m critiq.cli run-all
+   ```
+
+   If it stops (laptop restart, error), run the same command again — finished stages are skipped.
+   `python -m critiq.cli run-all --status` shows progress. The results end up in
+   `critiq-main/research/reports/SUMMARY.md`, with tables and figures in `critiq-main/research/results/`.
+5. Look at the results in the dashboard:
+
+   ```bash
+   python -m streamlit run app/simulation_dashboard.py
+   ```
+
+Using Claude Code on the new laptop: open the `CritQ` folder and say *"continue from CLAUDE.md"*.
+
 | Folder | What | Start here |
 |---|---|---|
 | [`critiq-main/`](critiq-main/README.md) | Parsing, simulator, the seven tiers, data preparation, experiments, results, dashboard | `critiq-main/README.md` |

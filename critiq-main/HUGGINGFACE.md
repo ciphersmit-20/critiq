@@ -1,29 +1,27 @@
 # Hugging Face links
 
-CritiQ keeps its prepared data, trained models and inference API on Hugging Face.
-Fill in `<hf-username>` here **and** in `configs/default.yaml` (`huggingface:` section)
-once the repos exist. Never put a token in this file — use the `HF_TOKEN`
-environment variable locally and Colab `userdata.get("HF_TOKEN")` in notebooks.
+CritiQ keeps its prepared data, trained models and inference API on Hugging Face under the
+account **spinaprinceps**. Never put a token in this file or in chat — log in once on the
+machine with:
 
-| What | Repo / URL | Created in phase | Status |
+```bash
+python -c "from huggingface_hub import login; login(token=input('Paste token: ').strip(), add_to_git_credential=False)"
+```
+
+| What | Link | Created by | Status |
 |---|---|---|---|
-| Dataset repo (private) | `https://huggingface.co/datasets/<hf-username>/critiq-v2-data` | 5 (stage 1), 7 (stage 2) | not created |
-| Model repo | `https://huggingface.co/<hf-username>/critiq-v2-models` | 6 (rf/), 8 (vae/, vae_plain/), 9 (mlp/) | not created |
-| Space (REST API) | `https://huggingface.co/spaces/<hf-username>/critiq-v2-api` | 9 | not created |
-| Space base URL | `https://<hf-username>-critiq-v2-api.hf.space` | 9 | — |
+| Dataset repo (private) | https://huggingface.co/datasets/spinaprinceps/critiq-v2-data | `critiq hub push-data --stage 1/2` (or `critiq run-all`) | created on first push |
+| Model repo | https://huggingface.co/spinaprinceps/critiq-v2-models | notebooks 01–03 (or `critiq run-all`) | created on first push |
+| Space (REST API) | https://huggingface.co/spaces/spinaprinceps/critiq-v2-api | notebook 04 (or `critiq run-all`) | created on deploy |
+| API base URL | https://spinaprinceps-critiq-v2-api.hf.space | — | live once the Space is running |
 
 ## Pinned model revision for final experiments
 
-`model_revision: main` → replace with a commit hash before the final `make research` run.
+`huggingface.model_revision` in `configs/default.yaml` is `main` until the models are final;
+`critiq run-all` records the exact commit it pulled in `data/models/current.json` and in every
+run's `run.json`. Pin that commit for the final `make research`.
 
-| Component | Commit | Key metrics |
-|---|---|---|
-| rf/ | — | — |
-| vae/ | — | — |
-| vae_plain/ | — | — |
-| mlp/ | — | — |
-
-## API endpoints (served by the Space, see `critiq-colab/hf_space/`)
+## API endpoints (see `critiq-colab/hf_space/`)
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -34,4 +32,4 @@ environment variable locally and Colab `userdata.get("HF_TOKEN")` in notebooks.
 | POST | `/v1/policy` | MLP priority P0–P3 per actor |
 | POST | `/v1/infer_cycle` | all of the above for one 500 ms cycle in a single call |
 
-Interactive docs: `<space base URL>/docs` once the Space is running.
+Interactive docs: https://spinaprinceps-critiq-v2-api.hf.space/docs (once running).

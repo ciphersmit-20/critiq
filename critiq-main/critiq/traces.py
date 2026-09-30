@@ -83,15 +83,42 @@ def load_trace(
     return Trace(dataset, name, events.reset_index(drop=True), amap, meta)
 
 
-def split_bounds_us(cfg: Config, duration_us: int, dataset: str) -> dict[str, tuple[int, int]]:
+def holdout_traces(cfg: Config, dataset: str) -> set[str]:
+    """Traces of ``dataset`` held out entirely for testing (``split.holdout_traces``).
+
+    ``"auto"`` holds out ``split.holdout_fraction`` of the dataset's parsed traces
+    (at least one, only when there are 3 or more), chosen with the config seed.
+    """
+    spec = cfg.split.get("holdout_traces") or {}
+    if dataset not in spec:
+        return set()
+    value = spec[dataset]
+    if value != "auto":
+        return {str(v) for v in value}
+    names = list_traces(cfg, dataset)
+    if len(names) < 3:
+        return set()
+    k = max(1, int(round(float(cfg.split.get("holdout_fraction", 0.2)) * len(names))))
+    rng = np.random.default_rng(int(cfg.seed))
+    return {str(n) for n in rng.choice(names, size=k, replace=False)}
+
+
+def is_holdout(cfg: Config, dataset: str, trace: str | None) -> bool:
+    """Whole-trace test-only data: the hold-out dataset, or a held-out trace."""
+    return dataset == cfg.split.holdout_dataset or (trace is not None and trace in holdout_traces(cfg, dataset))
+
+
+def split_bounds_us(
+    cfg: Config, duration_us: int, dataset: str, trace: str | None = None
+) -> dict[str, tuple[int, int]]:
     """Time-based split boundaries for one trace (never random).
 
-    The hold-out dataset (``split.holdout_dataset``) is test-only.
-    Boundaries are aligned to whole cycles.
+    Hold-out data (``split.holdout_dataset`` or a trace in ``split.holdout_traces``)
+    is test-only. Boundaries are aligned to whole cycles.
     """
     cyc = int(cfg.cycle_ms * 1000)
     end = (duration_us // cyc + 1) * cyc
-    if dataset == cfg.split.holdout_dataset:
+    if is_holdout(cfg, dataset, trace):
         return {"train": (0, 0), "val": (0, 0), "test": (0, end)}
     n_cyc = end // cyc
     a = int(round(n_cyc * cfg.split.train)) * cyc
@@ -99,10 +126,12 @@ def split_bounds_us(cfg: Config, duration_us: int, dataset: str) -> dict[str, tu
     return {"train": (0, a), "val": (a, b), "test": (b, end)}
 
 
-def split_of_cycles(cfg: Config, cycle_idx: np.ndarray, duration_us: int, dataset: str) -> np.ndarray:
+def split_of_cycles(
+    cfg: Config, cycle_idx: np.ndarray, duration_us: int, dataset: str, trace: str | None = None
+) -> np.ndarray:
     """Split label ("train"/"val"/"test") for each cycle index."""
     cyc = int(cfg.cycle_ms * 1000)
-    bounds = split_bounds_us(cfg, duration_us, dataset)
+    bounds = split_bounds_us(cfg, duration_us, dataset, trace)
     t = (np.asarray(cycle_idx, dtype=np.int64)) * cyc
     out = np.full(len(t), "test", dtype=object)
     for name in ("train", "val"):

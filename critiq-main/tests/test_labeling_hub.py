@@ -28,7 +28,8 @@ from tests.helpers import make_models, make_processed_trace
 
 @pytest.fixture
 def small_cfg(tmp_path):
-    return load_config(root=tmp_path, overrides={"cost": {"label_pairs": 12, "horizon_cycles": 2}})
+    return load_config(root=tmp_path, overrides={"cost": {"label_pairs": 12, "horizon_cycles": 2},
+                                                  "labeling": {"label_source": "fiu_process_map"}})
 
 
 def _prepare(cfg, tmp_path) -> None:
@@ -91,7 +92,8 @@ def test_fiu_map_workflow_and_stage1(small_cfg, tmp_path) -> None:
     assert res["counts"]["actor_features/fiu"] == len(fiu)
 
 
-def test_placeholder_repo_and_missing_token_rejected(cfg, monkeypatch) -> None:
+def test_placeholder_repo_and_missing_token_rejected(tmp_path, monkeypatch) -> None:
+    cfg = load_config(root=tmp_path, overrides={"huggingface": {"dataset_repo": "<hf-username>/critiq-v2-data"}})
     with pytest.raises(HubConfigError, match="username"):
         repo_id(cfg, "dataset_repo")
     from critiq.hub.push_data import hf_token
@@ -144,3 +146,21 @@ def test_stage2_pipeline_with_tiny_models(small_cfg, tmp_path) -> None:
 
     report = host_sanity_report(pd.read_parquet(feats / "msr" / "m1_actor.parquet"), cfg.labeling.behavior_rules)
     assert len(report) == 5
+
+
+def test_stage1_with_msr_behavior_rule_labels(tmp_path) -> None:
+    cfg = load_config(root=tmp_path, overrides={"labeling": {"label_source": "msr_behavior_rules"}})
+    for i in range(4):
+        make_processed_trace(cfg, "msr", f"m{i}", n=3000, duration_s=20.0, seed=40 + i)
+    write_actor_features(cfg, "msr")
+    res = push_data(cfg, 1, dry_run=True)  # no FIU map needed
+    out = cfg.resolve_path("processed").parent / "hub_staging" / "stage1"
+    src = json.loads((out / "label_source.json").read_text())
+    assert src["label_source"] == "msr_behavior_rules" and src["train_dataset"] == "msr"
+    assert len(src["holdout_traces"]["msr"]) == 1  # 20% of 4 servers
+    frames = [pd.read_parquet(p) for p in (out / "actor_features" / "msr").glob("*.parquet")]
+    df = pd.concat(frames, ignore_index=True)
+    assert (df["label"] == df["rule_class"]).all()
+    held = df[df["trace_name"].isin(src["holdout_traces"]["msr"])]
+    assert len(held) and (held["split"] == "test").all() and held["is_holdout"].all()
+    assert res["counts"]["actor_features/msr"] == len(df)

@@ -47,7 +47,7 @@ def main() -> int:
         if v:
             vrows.append({"variant": comp, "active_units": v.get("active_units"), "aux_r2_test": v.get("aux_r2_test"),
                           "silhouette": v.get("silhouette"), "ood_rate_test": v.get("ood_flag_rate_test"),
-                          "ood_rate_alibaba": v.get("ood_flag_rate_alibaba"),
+                          "ood_rate_holdout": v.get("ood_flag_rate_holdout", v.get("ood_flag_rate_alibaba")),
                           "recon_thr": (v.get("ood_thresholds") or {}).get("recon_error"),
                           "maha_thr": (v.get("ood_thresholds") or {}).get("mahalanobis"), "epochs": v.get("epochs")})
     if vrows:

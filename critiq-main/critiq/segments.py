@@ -42,7 +42,7 @@ def _rebuild(events: pd.DataFrame, dataset: str, name: str, meta: dict, t0_us: i
 
 def period_bounds(cfg: Config, dataset: str, name: str, period: str) -> tuple[int, int]:
     meta = load_trace(cfg, dataset, name, 0, 1).meta
-    return split_bounds_us(cfg, int(meta["duration_s"] * 1e6), dataset)[period]
+    return split_bounds_us(cfg, int(meta["duration_s"] * 1e6), dataset, name)[period]
 
 
 def seeded_segment(cfg: Config, dataset: str, name: str, period: str, segment_s: float, seed: int) -> Trace:

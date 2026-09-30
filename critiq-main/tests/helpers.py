@@ -80,3 +80,36 @@ def make_models(root: Path, seed: int = 0, with_vae: bool = True, with_mlp: bool
     if with_mlp:
         mio.save_torch(PolicyMLP(), root / "mlp", {"input_dim": 38, "n_out": 4})
     return root
+
+
+MSR_PATTERNS: dict[str, dict] = {
+    # read share, request size, sequential?, mean IOPS
+    "lc": {"read": 0.9, "size": 4096, "seq": False, "iops": 100},
+    "tp": {"read": 0.8, "size": 262144, "seq": True, "iops": 40},
+    "sys": {"read": 0.05, "size": 4096, "seq": True, "iops": 10},
+    "maint": {"read": 0.1, "size": 131072, "seq": False, "iops": 25},
+}
+
+
+def write_raw_msr(path: Path, host: str, disk: int, pattern: str, duration_s: float = 120.0, seed: int = 0) -> Path:
+    """A synthetic MSR-format CSV (FILETIME ticks, 100 ns response times) for pipeline tests."""
+    from critiq.sim.device import HDDModel
+
+    p = MSR_PATTERNS[pattern]
+    rng = np.random.default_rng(seed)
+    n = int(p["iops"] * duration_s)
+    gaps = rng.exponential(1e7 / p["iops"], n)                 # 100 ns ticks
+    ts = 128166372000000000 + np.cumsum(gaps).astype(np.int64)
+    size = np.full(n, p["size"], np.int64)
+    if p["seq"]:
+        off = (1 << 30) * disk + np.cumsum(size) - size
+    else:
+        off = rng.integers(0, 1 << 26, n) * 4096
+    hdd = HDDModel(span_bytes=1 << 38)
+    resp = np.array([hdd.service_us(0, int(o), int(s)) for o, s in zip(off, size, strict=True)]) * 10
+    ops = np.where(rng.random(n) < p["read"], "Read", "Write")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        for t, o, s, op, r in zip(ts, off, size, ops, resp, strict=True):
+            fh.write(f"{t},{host},{disk},{op},{o},{s},{int(r)}\n")
+    return path

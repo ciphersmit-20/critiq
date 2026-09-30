@@ -45,7 +45,8 @@ def run_nb(name: str, workdir: Path, overrides: dict, monkeypatch) -> None:
 def test_notebooks_end_to_end(tmp_path, monkeypatch) -> None:
     if not NB.is_dir():
         pytest.skip("critiq-colab not present")
-    cfg = load_config(root=tmp_path / "main", overrides={"cost": {"label_pairs": 40, "horizon_cycles": 2}})
+    cfg = load_config(root=tmp_path / "main", overrides={"cost": {"label_pairs": 40, "horizon_cycles": 2},
+                                                          "labeling": {"label_source": "fiu_process_map"}})
     procs = ["nfsd", "mysqld", "syslogd", "cron", "httpd"]
     for i, (ds, dur) in enumerate((("fiu", 60.0), ("msr", 60.0), ("alibaba", 30.0))):
         make_processed_trace(cfg, ds, f"{ds}1", n=12000, duration_s=dur, seed=i, procs=procs)

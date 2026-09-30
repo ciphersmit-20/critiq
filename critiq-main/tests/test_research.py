@@ -29,6 +29,7 @@ def test_research_pipeline_regenerates_everything(tmp_path, monkeypatch) -> None
     for k in data["paths"]:
         data["paths"][k] = str(tmp_path / data["paths"][k])
     data["eval"]["seeds"] = [42]
+    data["huggingface"]["space_url"] = "https://<hf-username>-critiq-v2-api.hf.space"
     data["eval"]["bootstrap_resamples"] = 200
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(yaml.safe_dump(data), encoding="utf-8")

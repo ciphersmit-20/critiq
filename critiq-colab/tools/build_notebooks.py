@@ -37,7 +37,8 @@ if IN_COLAB:
         subprocess.run(["git", "clone", "--depth", "1", CONFIG["project_repo"], "CritQ"], check=True)
     PROJECT = Path("CritQ").resolve()
 else:
-    HF_TOKEN = os.environ.get("HF_TOKEN")        # local runs: environment variable, never hard-coded
+    from huggingface_hub import get_token
+    HF_TOKEN = os.environ.get("HF_TOKEN") or get_token()   # local runs: env var or saved `login()`, never hard-coded
     PROJECT = Path(CONFIG.get("project_dir") or Path.cwd().resolve().parents[1])
 sys.path.insert(0, str(PROJECT / "critiq-colab"))
 
@@ -160,8 +161,8 @@ def update_model_card():
     print("model card updated" + (" (dry run, local only)" if CONFIG["dry_run"] else ""))
 '''
 
-COMMON_CONFIG = '''    "dataset_repo": "<hf-username>/critiq-v2-data",
-    "model_repo": "<hf-username>/critiq-v2-models",
+COMMON_CONFIG = '''    "dataset_repo": "spinaprinceps/critiq-v2-data",
+    "model_repo": "spinaprinceps/critiq-v2-models",
     "project_repo": "https://github.com/spinaprinceps/CritQ.git",
     "seed": 42,
     "private_models": False,
@@ -188,9 +189,13 @@ NB01 = [
 **What:** a scikit-learn Random Forest that maps an actor's 12 Tier-1 features to one of five
 classes — latency-critical, interactive, throughput, maintenance, system.
 
-**Inputs:** stage-1 data from the private HF dataset repo — FIU actor features joined with the
-team's process→class map (`label`), time-based splits, `feature_spec.json`.
-MSR rows carry test-only behaviour-rule labels used for a sanity check (never for training).
+**Inputs:** stage-1 data from the private HF dataset repo — actor features with a class `label`,
+time-based splits, `feature_spec.json` and `label_source.json`, which says where labels come from:
+* `fiu_process_map` (the original design): FIU rows labelled by the team's process→class map;
+  MSR behaviour-rule labels are then only a sanity check;
+* `msr_behavior_rules` (MSR-only build): MSR actor-windows labelled by transparent threshold rules.
+  The RF then learns the rules back, so high accuracy here is expected and is **not** evidence of
+  learning — report it as such.
 
 **Outputs:** `rf/model.skops` (skops, not pickle), `rf/config.json`, `rf/metrics.json`, figures —
 pushed to the HF model repo under `rf/`.
@@ -216,23 +221,30 @@ pushed to the HF model repo under `rf/`.
 spec = json.loads((root / "feature_spec.json").read_text())
 assert spec["actor_features"] == list(fs.ACTOR_FEATURES), "feature order differs between data and critiq_models"
 
-fiu = pd.concat([pd.read_parquet(p) for p in sorted((root / "actor_features" / "fiu").glob("*.parquet"))],
-                ignore_index=True)
-n_all = len(fiu)
-fiu = fiu[fiu["label"] >= 0].copy()
-print(f"FIU rows: {n_all:,} total, {len(fiu):,} with a class label")
+src_file = root / "label_source.json"
+LABELS = json.loads(src_file.read_text()) if src_file.is_file() else {"label_source": "fiu_process_map",
+                                                                        "train_dataset": "fiu"}
+TRAIN_DS = LABELS["train_dataset"]
+print("label source:", LABELS["label_source"], "| training dataset:", TRAIN_DS)
+data = pd.concat([pd.read_parquet(p) for p in sorted((root / "actor_features" / TRAIN_DS).glob("*.parquet"))],
+                 ignore_index=True)
+n_all = len(data)
+data = data[data["label"] >= 0].copy()
+print(f"{TRAIN_DS} rows: {n_all:,} total, {len(data):,} with a class label")
 
-# cap rows per actor per day (seeded) so a few busy processes do not dominate
-fiu["day"] = fiu["t_end_us"] // 86_400_000_000
-fiu = fiu.sample(frac=1.0, random_state=SEED)
-fiu = fiu[fiu.groupby(["trace_name", "actor_key", "day"]).cumcount() < CONFIG["rows_per_actor_per_day"]]
-fiu = fiu.sort_values(["trace_name", "cycle_idx", "actor_id"]).reset_index(drop=True)
+# cap rows per actor per day (seeded) so a few busy actors do not dominate
+data["day"] = data["t_end_us"] // 86_400_000_000
+data = data.sample(frac=1.0, random_state=SEED)
+data = data[data.groupby(["trace_name", "actor_key", "day"]).cumcount() < CONFIG["rows_per_actor_per_day"]]
+data = data.sort_values(["trace_name", "cycle_idx", "actor_id"]).reset_index(drop=True)
 
-X = fiu[list(fs.ACTOR_FEATURES)].to_numpy(np.float64)
-y = fiu["label"].to_numpy(int)
-split = fiu["split"].to_numpy()
+X = data[list(fs.ACTOR_FEATURES)].to_numpy(np.float64)
+y = data["label"].to_numpy(int)
+split = data["split"].to_numpy()
+hold = data["is_holdout"].to_numpy(bool) if "is_holdout" in data else np.zeros(len(data), bool)
 tr, va, te = split == "train", split == "val", split == "test"
-print(f"after cap: {len(fiu):,} rows | train {tr.sum():,} | val {va.sum():,} | test {te.sum():,}")
+print(f"after cap: {len(data):,} rows | train {tr.sum():,} | val {va.sum():,} | test {te.sum():,} "
+      f"(of which held-out actors/traces {int((te & hold).sum()):,})")
 balance = pd.crosstab(pd.Series(y, name="class").map(dict(enumerate(fs.CLASSES))), pd.Series(split, name="split"))
 display(balance) if IN_COLAB else print(balance)'''),
     md("## Train (grid search on the validation period)"),
@@ -272,7 +284,7 @@ print(f"test macro-F1 (classes present) = {macro_f1:.4f} | latency-critical reca
 cm = confusion_matrix(y[te], y_pred, labels=labels)
 fig, ax = plt.subplots(figsize=(6, 5))
 ConfusionMatrixDisplay(cm, display_labels=list(fs.CLASSES)).plot(ax=ax, xticks_rotation=45, colorbar=False)
-ax.set_title("RF confusion matrix (FIU test period)")
+ax.set_title(f"RF confusion matrix ({TRAIN_DS} test period)")
 save_fig(fig, "rf_confusion_matrix", "rf"); plt.show()
 
 imp = pd.Series(final.feature_importances_, index=list(fs.ACTOR_FEATURES)).sort_values()
@@ -288,9 +300,15 @@ for _ in range(20):
 infer_ms = float(np.median(times))
 print(f"inference time for {CONFIG['inference_actors']} actors: {infer_ms:.1f} ms (median of 20)")
 
+holdout_f1 = float("nan")
+if (te & hold).any():
+    holdout_f1 = float(f1_score(y[te & hold], final.predict(X[te & hold]), average="macro",
+                                labels=np.unique(y[te & hold])))
+    print(f"macro-F1 on held-out (never trained on) traces: {holdout_f1:.4f}")
+
 msr_agreement = float("nan")
 msr_dir = root / "actor_features" / "msr"
-if msr_dir.is_dir() and any(msr_dir.glob("*.parquet")):
+if TRAIN_DS != "msr" and msr_dir.is_dir() and any(msr_dir.glob("*.parquet")):
     msr = pd.concat([pd.read_parquet(p) for p in sorted(msr_dir.glob("*.parquet"))], ignore_index=True)
     msr = msr[(msr["split"] == "test") & (msr["rule_class"] >= 0)]
     if len(msr):
@@ -315,7 +333,9 @@ metrics = {
     "macro_f1": macro_f1, "latency_critical_recall": lc_recall,
     "per_class": {c: report[c] for c in fs.CLASSES}, "confusion_matrix": cm.tolist(),
     "feature_importance": imp.sort_values(ascending=False).to_dict(), "inference_ms_500_actors": infer_ms,
-    "msr_rule_agreement": msr_agreement, "grid": grid, "best_params": best.to_dict(),
+    "msr_rule_agreement": msr_agreement, "macro_f1_holdout_traces": holdout_f1,
+    "label_source": LABELS["label_source"], "train_dataset": TRAIN_DS,
+    "grid": grid, "best_params": best.to_dict(),
     "targets": CONFIG["targets"], "targets_missed": failed,
     "rows": {"train": int(tr.sum()), "val": int(va.sum()), "test": int(te.sum())},
 }
@@ -346,7 +366,8 @@ NB02 = [
 32-dim fingerprint, a reconstruction error, a Mahalanobis distance to 8 k-means clusters, and a
 predicted next-cycle P99 (auxiliary head).
 
-**Inputs:** stage-2 data — `system_stats` for FIU + MSR (train/val/test) and Alibaba (hold-out),
+**Inputs:** stage-2 data — `system_stats` for the training datasets (train/val/test) and the
+hold-out data (Alibaba and/or MSR servers never seen in training, flagged `is_holdout`),
 with `aux_target = log1p(next-cycle P99 ms)`. Runs **after notebook 01**: the notebook stops if the
 data was built with a different RF than the one on the model repo.
 
@@ -381,10 +402,10 @@ assert list(sysdf.columns[sysdf.columns.isin(fs.SYSTEM_STATS)]) == list(fs.SYSTE
 sysdf = sysdf[sysdf["window_full"]].reset_index(drop=True)
 S = sysdf[list(fs.SYSTEM_STATS)].to_numpy(np.float64)
 aux = sysdf["aux_target"].to_numpy(np.float64)
-is_hold = (sysdf["dataset"] == "alibaba").to_numpy()
+is_hold = ((sysdf["dataset"] == "alibaba") | sysdf.get("is_holdout", False)).to_numpy(bool)
 split = sysdf["split"].to_numpy()
 tr, va, te = (~is_hold) & (split == "train"), (~is_hold) & (split == "val"), (~is_hold) & (split == "test")
-print(f"rows: train {tr.sum():,} | val {va.sum():,} | test {te.sum():,} | alibaba hold-out {is_hold.sum():,}")
+print(f"rows: train {tr.sum():,} | val {va.sum():,} | test {te.sum():,} | hold-out {is_hold.sum():,}")
 
 mean = S[tr].mean(axis=0)
 std = S[tr].std(axis=0)
@@ -482,9 +503,9 @@ def post_process(model, tag, beta_max, lam, hist):
 
     metrics = {"variant": tag, "beta_max": beta_max, "aux_lambda": lam, "epochs": int(len(hist)),
                "active_units": active, "kl_per_dim": kl.tolist(), "aux_r2_test": aux_r2, "silhouette": sil,
-               "ood_thresholds": thr, "ood_flag_rate_test": flagged(o_te), "ood_flag_rate_alibaba": flagged(o_ho),
+               "ood_thresholds": thr, "ood_flag_rate_test": flagged(o_te), "ood_flag_rate_holdout": flagged(o_ho),
                "rf_revision": rf_revision, "rows": {"train": int(tr.sum()), "val": int(va.sum()),
-                                                    "test": int(te.sum()), "alibaba": int(is_hold.sum())}}
+                                                    "test": int(te.sum()), "holdout": int(is_hold.sum())}}
 
     n = min(CONFIG["tsne_sample"], len(o_te["mu"]))
     if n >= 10:
@@ -496,9 +517,9 @@ def post_process(model, tag, beta_max, lam, hist):
         save_fig(fig, f"{tag}_tsne", tag); plt.show()
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     for ax, key, vals in ((axes[0], "recon_error", lambda o: o["recon_error"]), (axes[1], "mahalanobis", maha)):
-        ax.hist(vals(o_te), bins=50, alpha=0.6, density=True, label="FIU+MSR test")
+        ax.hist(vals(o_te), bins=50, alpha=0.6, density=True, label="test period")
         if len(o_ho["mu"]):
-            ax.hist(vals(o_ho), bins=50, alpha=0.6, density=True, label="Alibaba hold-out")
+            ax.hist(vals(o_ho), bins=50, alpha=0.6, density=True, label="hold-out (unseen)")
         ax.axvline(thr[key], color="k", ls="--", label="99th pct (val)")
         ax.set_title(key); ax.legend()
     save_fig(fig, f"{tag}_ood_scores", tag); plt.show()
@@ -682,7 +703,7 @@ code), creates/updates the Docker Space, sets `MODEL_REPO` / `MODEL_REVISION` (a
 Run after notebooks 01–03 have pushed `rf/`, `vae/` and `mlp/`.
 """),
     code('''CONFIG = {
-''' + COMMON_CONFIG + '''    "space_id": "<hf-username>/critiq-v2-api",
+''' + COMMON_CONFIG + '''    "space_id": "spinaprinceps/critiq-v2-api",
     "private_space": False,
     "model_revision": "main",      # pin a commit hash for final experiments
     "hardware": None,              # None = free CPU tier
@@ -747,9 +768,9 @@ if space_url:
     headers = {"Authorization": f"Bearer {HF_TOKEN}"} if CONFIG["private_space"] and HF_TOKEN else {}
     h = requests.get(space_url + "/health", headers=headers, timeout=60)
     print("health:", h.status_code, h.json())
-    root = dataset_root(["system_stats/*", "actor_features/fiu/*"])
+    root = dataset_root(["system_stats/*", "actor_features/*"])
     s_row = pd.read_parquet(sorted((root / "system_stats").glob("*/*.parquet"))[0]).iloc[-1]
-    a_rows = pd.read_parquet(sorted((root / "actor_features" / "fiu").glob("*.parquet"))[0]).head(5)
+    a_rows = pd.read_parquet(sorted((root / "actor_features").glob("*/*.parquet"))[0]).head(5)
     payload = {"cycle_idx": int(s_row["cycle_idx"]), "system_stats": [float(s_row[c]) for c in fs.SYSTEM_STATS],
                "actors": [{"actor_id": int(r.actor_id), "features": [float(r[c]) for c in fs.ACTOR_FEATURES]}
                           for _, r in a_rows.iterrows()]}

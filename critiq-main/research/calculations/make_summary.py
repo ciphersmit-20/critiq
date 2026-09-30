@@ -132,7 +132,15 @@ def main() -> int:
     ]
     missed = missed_targets(cfg)
     parts += [f"- {m}" for m in missed] if missed else ["- None recorded (or results not yet available)."]
-    parts += ["", "## Limitations", "", *[f"- {x}" for x in LIMITATIONS], ""]
+    limits = list(LIMITATIONS)
+    if str(cfg.labeling.get("label_source", "fiu_process_map")) == "msr_behavior_rules":
+        limits.insert(0, "**MSR-only build.** FIU traces were not available, so the Random Forest was trained on MSR "
+                         "actor-windows labelled by transparent behaviour rules (labeling.behavior_rules). The RF "
+                         "largely re-learns those rules, so its accuracy is not evidence of learned classification; "
+                         "the contribution under test is what CritiQ does with the classes (fingerprinting, Guard, "
+                         "policy). The 'unseen dataset' test uses MSR servers held out of training instead of Alibaba.")
+        limits[:] = [x for x in limits if not x.startswith("RF training labels come from a hand-built FIU")]
+    parts += ["", "## Limitations", "", *[f"- {x}" for x in limits], ""]
     out = cfg.resolve_path("research") / "reports" / "SUMMARY.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(parts), encoding="utf-8", newline="\n")

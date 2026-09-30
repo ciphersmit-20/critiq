@@ -279,6 +279,27 @@ def cmd_dashboard(cfg: Config, args: argparse.Namespace) -> int:
     return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port)])
 
 
+def cmd_run_all(cfg: Config, args: argparse.Namespace) -> int:
+    """Run the whole project unattended (resumable)."""
+    from critiq.run_all import STAGES, RunAll, StageError
+
+    runner = RunAll(cfg, offline=args.offline, deploy=not args.no_deploy, jobs=args.jobs)
+    if args.restart_from:
+        runner.reset_from(args.restart_from)
+    if args.status:
+        for s in STAGES:
+            st = runner.state.get(s, {})
+            print(f"{'done' if st.get('done') else '....'}  {s:10s} {st.get('at', '')}")
+        return 0
+    try:
+        runner.run(until=args.until)
+    except StageError as e:
+        print(f"\nSTOPPED - action needed:\n{e}", file=sys.stderr)
+        return 3
+    print("\nAll requested stages finished. Results: research/reports/SUMMARY.md")
+    return 0
+
+
 CALCULATIONS = ("latency_stats", "significance", "fairness_throughput", "robustness_eval", "overhead",
                 "make_tables", "make_figures", "make_summary")
 
@@ -400,6 +421,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ep.add_argument("--jobs", type=int, default=1, help="parallel segments (joblib)")
     ep.add_argument("--force", action="store_true", help="re-run segments that already have results")
     ep.set_defaults(func=cmd_experiment)
+
+    ra = sub.add_parser("run-all", help="everything from raw traces to SUMMARY.md, unattended and resumable")
+    ra.add_argument("--offline", action="store_true", help="no Hugging Face: train and run locally only")
+    ra.add_argument("--no-deploy", action="store_true", help="skip deploying the Space API")
+    ra.add_argument("--jobs", type=int, default=-1, help="CPU cores to use (-1 = all)")
+    ra.add_argument("--until", choices=["check", "parse", "calibrate", "features", "push1", "train_rf", "labels",
+                                        "push2", "train_vae", "train_mlp", "deploy", "pull", "research"])
+    ra.add_argument("--restart-from", default=None, help="forget progress from this stage on and redo it")
+    ra.add_argument("--status", action="store_true", help="show which stages are done")
+    ra.set_defaults(func=cmd_run_all)
 
     calc = sub.add_parser("calc", help="run a calculation script from research/calculations")
     calc.add_argument("name", choices=[*CALCULATIONS, "all"])

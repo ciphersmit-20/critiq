@@ -34,7 +34,7 @@ from critiq.sim.runner import build_engine
 from critiq.tier1_observer.actor_features import compute_actor_features
 from critiq.tier1_observer.system_stats import compute_system_stats, window_full
 from critiq.tier1_observer.windows import RequestIndex
-from critiq.traces import Trace, list_traces, load_trace, split_of_cycles
+from critiq.traces import Trace, is_holdout, list_traces, load_trace, split_of_cycles
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,8 @@ def extract_actor_features(cfg: Config, trace: Trace, max_cycles: int | None = N
     df.insert(2, "actor_id", np.concatenate(id_parts))
     keys = trace.actor_map.set_index("actor_id")["actor_key"]
     df.insert(3, "actor_key", df["actor_id"].map(keys).astype(str))
-    df["split"] = split_of_cycles(cfg, cycles, trace.duration_us, trace.dataset)
+    df["split"] = split_of_cycles(cfg, cycles, trace.duration_us, trace.dataset, trace.name)
+    df["is_holdout"] = is_holdout(cfg, trace.dataset, trace.name)
     df["dataset"] = trace.dataset
     df["trace_name"] = trace.name
     return df
@@ -209,7 +210,8 @@ def extract_system_stats(
     df.insert(2, "n_seen", np.asarray(rows_seen, dtype=np.int64))
     df.insert(3, "window_full", np.asarray(rows_full, dtype=bool))
     df["aux_target"] = next_cycle_p99_log(req.ts, eng.latency_us(), cyc, cycles)
-    df["split"] = split_of_cycles(cfg, cycles, trace.duration_us, trace.dataset)
+    df["split"] = split_of_cycles(cfg, cycles, trace.duration_us, trace.dataset, trace.name)
+    df["is_holdout"] = is_holdout(cfg, trace.dataset, trace.name)
     df["dataset"] = trace.dataset
     df["trace_name"] = trace.name
     df["rf_revision"] = rf_revision
