@@ -105,3 +105,22 @@ def test_remote_and_hub_local_make_identical_decisions(space) -> None:
         assert r.fingerprint.nearest_cluster == h.fingerprint.nearest_cluster
         assert r.fingerprint.ood_flags == h.fingerprint.ood_flags
         assert np.allclose(r.fingerprint.fingerprint, h.fingerprint.fingerprint, atol=1e-6)
+
+
+def test_pipeline_decisions_identical_remote_vs_hub_local_500_cycles(space, tmp_path) -> None:
+    """Phase 10 acceptance: identical decisions on >= 500 sampled cycles."""
+    from critiq.api_consistency import compare_clients
+    from critiq.config import load_config
+    from critiq.traces import load_trace
+    from tests.helpers import make_processed_trace
+
+    client, models = space
+    cfg = load_config(root=tmp_path / "main")
+    make_processed_trace(cfg, "msr", "m1", n=30000, duration_s=260.0, seed=7)
+    tr = load_trace(cfg, "msr", "m1")
+    remote = RemoteClient("http://testserver", session=client)
+    local = HubLocalClient(model_dir=models, revision="local:models")
+    table, summary = compare_clients(tr, cfg, remote, local)
+    assert summary["cycles"] >= 500
+    assert summary["identical"], table[~table["all_match"]].head()
+    assert set(table["mode_remote"]) & {"FULL", "RF_ONLY"}

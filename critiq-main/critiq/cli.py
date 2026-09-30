@@ -245,6 +245,32 @@ def cmd_hub_pull(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
+    """Run CritiQ (or a baseline) on one trace segment and save it under runs/adhoc/."""
+    from critiq.inference.client import make_client
+    from critiq.pipeline import reference_class_tags, run_critiq
+    from critiq.reporting import to_markdown
+    from critiq.runs import save_run
+    from critiq.sim.runner import summarize
+    from critiq.traces import load_trace
+
+    t0 = int(args.start_s * 1e6)
+    tr = load_trace(cfg, args.dataset, args.trace, t0, t0 + int(args.duration_s * 1e6))
+    tr.events["ts_us"] -= t0
+    client = make_client(cfg, args.mode, vae_variant="vae_plain" if args.ablation == "plain_ae" else "vae")
+    tags = reference_class_tags(cfg, tr, client)
+    res = run_critiq(tr, cfg, None if args.policy == "baseline" else client, scheduler=args.scheduler,
+                     policy=args.policy, ablation=args.ablation, eval_classes=tags)
+    path = save_run(cfg, res, "adhoc", {"segment": f"{args.start_s:g}+{args.duration_s:g}s",
+                                        "inference_mode": args.mode or cfg.huggingface.inference_mode})
+    rec = {k: res.requests[k].to_numpy() for k in ("total_us", "eval_cls")}
+    print(to_markdown(summarize(rec, list(cfg.eval.percentiles), by="eval_cls")))
+    if not res.cycles.empty:
+        print("mode share:", res.meta["mode_share"])
+    print(f"[ok] saved {path}")
+    return 0
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the top-level argparse parser."""
     p = argparse.ArgumentParser(prog="critiq", description="CritiQ v2 research tooling")
@@ -304,6 +330,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     hpull.add_argument("--revision", default=None, help="override huggingface.model_revision")
     hpull.add_argument("--from-dir", type=Path, default=None, help="register a local model folder instead")
     hpull.set_defaults(func=cmd_hub_pull)
+
+    rp = sub.add_parser("run", help="simulate one trace segment with CritiQ or a baseline")
+    rp.add_argument("--dataset", choices=DATASETS, required=True)
+    rp.add_argument("--trace", required=True)
+    rp.add_argument("--start-s", type=float, default=0.0)
+    rp.add_argument("--duration-s", type=float, default=60.0)
+    rp.add_argument("--scheduler", default="bfq", choices=["noop", "mq_deadline", "kyber", "bfq", "priority"])
+    rp.add_argument("--policy", default="critiq", choices=["critiq", "static_rf", "baseline"])
+    rp.add_argument("--ablation", default=None,
+                    choices=["no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector"])
+    rp.add_argument("--mode", default=None, choices=["remote", "hub_local"], help="inference mode override")
+    rp.set_defaults(func=cmd_run)
     return p
 
 

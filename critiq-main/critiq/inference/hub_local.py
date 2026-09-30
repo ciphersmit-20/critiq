@@ -84,3 +84,12 @@ class HubLocalClient:
 
     def spec(self) -> ModelSpec:
         return spec_from_dict(self.bundle.spec())
+
+    def policy(self, fingerprint: list[float], decisions: list[tuple[int, int, float]]) -> dict[int, int]:
+        """MLP priority for ``(actor_id, class, confidence)`` triples under ``fingerprint``."""
+        try:
+            out = self.bundle.policy(list(fingerprint), [{"actor_id": a, "class": c, "confidence": p}
+                                                         for a, c, p in decisions])
+        except MissingComponent as e:
+            raise InferenceUnavailable(f"missing component {e}") from e
+        return {int(o["actor_id"]): int(o["priority"]) for o in out}

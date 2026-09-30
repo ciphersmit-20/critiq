@@ -57,6 +57,9 @@ class ResilientClient:
                 raise
             return self.rf_fallback.classify(actors)
 
+    def policy(self, fingerprint: list[float], decisions: list[tuple[int, int, float]]) -> dict[int, int]:
+        return self.primary.policy(fingerprint, decisions)
+
     def spec(self) -> ModelSpec:
         try:
             return self.primary.spec()

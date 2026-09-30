@@ -207,6 +207,7 @@ pushed to the HF model repo under `rf/`.
     "rows_per_actor_per_day": 2000,
     "targets": {"macro_f1": 0.85, "latency_critical_recall": 0.90},
     "inference_actors": 500,
+    "n_jobs": -1,              # CPU cores for training (-1 = all)
 }'''),
     code(SETUP),
     code(HELPERS),
@@ -241,7 +242,7 @@ from sklearn.metrics import f1_score
 def make_rf(n, d):
     return RandomForestClassifier(n_estimators=n, max_depth=d, min_samples_leaf=CONFIG["min_samples_leaf"],
                                   max_features=CONFIG["max_features"], class_weight=CONFIG["class_weight"],
-                                  random_state=SEED, n_jobs=-1)
+                                  random_state=SEED, n_jobs=CONFIG["n_jobs"])
 
 grid = []
 for n in CONFIG["n_estimators_grid"]:

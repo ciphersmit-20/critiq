@@ -37,7 +37,7 @@ pytestmark = pytest.mark.slow
 def run_nb(name: str, workdir: Path, overrides: dict, monkeypatch) -> None:
     monkeypatch.setenv("CRITIQ_NB_OVERRIDES", json.dumps(overrides))
     nb = nbformat.read(str(NB / name), as_version=4)
-    client = nbclient.NotebookClient(nb, timeout=600, kernel_name="python3",
+    client = nbclient.NotebookClient(nb, timeout=300, kernel_name="python3",
                                      resources={"metadata": {"path": str(workdir)}})
     client.execute()
 
@@ -58,7 +58,7 @@ def test_notebooks_end_to_end(tmp_path, monkeypatch) -> None:
     common = {"dry_run": True, "project_dir": str(CRITIQ), "output_dir": str(out), "local_data_dir": str(stage1)}
 
     run_nb("01_train_random_forest.ipynb", tmp_path, {**common, "n_estimators_grid": [10],
-                                                      "max_depth_grid": [4, 6]}, monkeypatch)
+                                                      "max_depth_grid": [4, 6], "n_jobs": 1}, monkeypatch)
     rf_metrics = json.loads((out / "rf" / "metrics.json").read_text())
     assert "macro_f1" in rf_metrics and (out / "rf" / "model.skops").is_file()
     assert (out / "rf" / "figures" / "rf_confusion_matrix.pdf").is_file()

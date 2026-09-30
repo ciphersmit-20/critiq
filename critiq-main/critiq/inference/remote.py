@@ -95,3 +95,11 @@ class RemoteClient:
         ms = (time.perf_counter() - t) * 1000
         self.latencies_ms.append(ms)
         return cycle_from_dict(d, ms, source="remote")
+
+    def policy(self, fingerprint: list[float], decisions: list[tuple[int, int, float]]) -> dict[int, int]:
+        """``POST /v1/policy`` for ``(actor_id, class, confidence)`` triples."""
+        d = self._call("POST", "/v1/policy", {
+            "fingerprint": [float(v) for v in fingerprint],
+            "actors": [{"actor_id": int(a), "class": int(c), "confidence": float(p)} for a, c, p in decisions],
+        })
+        return {int(o["actor_id"]): int(o["priority"]) for o in d["actors"]}
