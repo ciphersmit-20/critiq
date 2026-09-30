@@ -85,10 +85,13 @@ st.caption("Every 500 ms CritiQ observes each actor's I/O, classifies it, finger
            "decides whether it is safe to act (Guard), and assigns priorities P0–P3 to the BFQ scheduler.")
 models = current_models(cfg)
 h1, h2, h3, h4 = st.columns(4)
-h1.metric("Model revision", (models or {}).get("commit", "none pulled")[:16])
-h2.metric("Default inference mode", str(cfg.huggingface.inference_mode))
 health = space_health(str(cfg.huggingface.space_url))
-h3.metric("Space health", "🟢 up" if health else "⚪ unreachable")
+for col, label, value in (
+    (h1, "Model revision", f"`{(models or {}).get('commit', 'none pulled')[:16]}`"),
+    (h2, "Default inference mode", f"`{cfg.huggingface.inference_mode}`"),
+    (h3, "Space health", "🟢 up" if health else "⚪ unreachable"),
+):
+    col.markdown(f"**{label}**<br>{value}", unsafe_allow_html=True)
 links = hf_links()
 with h4:
     st.markdown("**Hugging Face**")
@@ -227,6 +230,9 @@ def comparison(results: dict[str, Any]) -> None:
             fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name=name))
     fig.update_layout(title=f"Latency CDF — {CLASSES[0]}", xaxis_title="latency (ms)", yaxis_title="fraction",
                       xaxis_type="log")
+    if not fig.data:
+        fig.add_annotation(text="no latency-critical requests in this segment", showarrow=False,
+                           xref="paper", yref="paper", x=0.5, y=0.5)
     b.plotly_chart(fig, use_container_width=True)
     summ = pd.DataFrame([{"scheduler": n, **throughput(r.requests), "jain": fairness(r.requests)}
                          for n, r in results.items()])
