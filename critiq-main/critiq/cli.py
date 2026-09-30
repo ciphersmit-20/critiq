@@ -271,6 +271,14 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_dashboard(cfg: Config, args: argparse.Namespace) -> int:
+    """Launch the single-page Streamlit simulation view."""
+    import subprocess
+
+    app = cfg.root / "app" / "simulation_dashboard.py"
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port)])
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the top-level argparse parser."""
     p = argparse.ArgumentParser(prog="critiq", description="CritiQ v2 research tooling")
@@ -342,6 +350,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     choices=["no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector"])
     rp.add_argument("--mode", default=None, choices=["remote", "hub_local"], help="inference mode override")
     rp.set_defaults(func=cmd_run)
+
+    dp = sub.add_parser("dashboard", help="open the Streamlit simulation view")
+    dp.add_argument("--port", type=int, default=8501)
+    dp.set_defaults(func=cmd_dashboard)
     return p
 
 
