@@ -114,10 +114,15 @@ labeling:
   label_source: msr_behavior_rules
   fiu_map_min_coverage: 0.95          # fiu_process_map.csv must cover this share of FIU requests
   rows_per_actor_per_day: 2000        # classifier training cap per actor per day (sampled when staging data)
-  # Whole traces are held in memory while building stage-2 data. On a 16 GB laptop keep these
-  # low; with 32 GB or more, 2 and 3 are fine.
-  parallel_traces: 1                  # traces classified + replayed at once (system statistics)
-  parallel_label_traces: 2            # traces replayed at once for priority labels
+  # Whole traces are held in memory while building stage-2 data (several GB each for a
+  # 60 M-request device). Lower these to 1 and 2 if the machine runs out of memory.
+  parallel_traces: 2                  # traces classified + replayed at once (system statistics)
+  parallel_label_traces: 3            # traces replayed at once for priority labels
+  # System-statistics rows uploaded with the stage-2 data, per split, over all traces (seeded
+  # sample of full-window rows). The VAE notebook trains on a sample of this size anyway;
+  # uploading every row would be several hundred MB. Remove the key to upload everything.
+  system_rows_pushed: {train: 200000, val: 50000, test: 100000}
+  upload_actor_tables: false          # full actor-feature tables stay local (the sequences carry what training needs)
   # Transparent threshold rules: MSR training labels when label_source = msr_behavior_rules;
   # otherwise only MSR test-time sanity labels and the FIU candidate dump's suggestions.
   behavior_rules:

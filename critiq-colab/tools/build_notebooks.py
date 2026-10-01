@@ -205,7 +205,7 @@ maintenance, system.
 baseline classifier (`rf/`). The main project uses it only in the `rf_classifier` ablation.
 
 **Inputs:** stage-1 data from the private HF dataset repo — `sequences/` (sampled rows with their
-token sequences and class `label`), `actor_features/`, `feature_spec.json`, `label_source.json`.
+token sequences, their 12 features and class `label`), `feature_spec.json`, `label_source.json`.
 `label_source.json` says where labels come from:
 * `fiu_process_map`: FIU rows labelled by the team's process→class map;
 * `msr_behavior_rules` (MSR-only build): actor-windows labelled by transparent threshold rules
@@ -239,7 +239,7 @@ run `critiq hub pull-models` and `critiq labels priority` in `critiq-main`.
     code(SETUP),
     code(HELPERS),
     md("## Load data"),
-    code('''root = dataset_root(["sequences/*", "actor_features/*", "splits.json", "feature_spec.json", "label_source.json"])
+    code('''root = dataset_root(["sequences/*", "splits.json", "feature_spec.json", "label_source.json"])
 spec = json.loads((root / "feature_spec.json").read_text())
 assert spec["actor_features"] == list(fs.ACTOR_FEATURES), "feature order differs between data and critiq_models"
 assert spec["tokens"] == fs.token_spec(), "token definition differs between data and critiq_models"
@@ -251,10 +251,6 @@ TRAIN_DS = LABELS["train_dataset"]
 print("label source:", LABELS["label_source"], "| training dataset:", TRAIN_DS)
 data = pd.concat([pd.read_parquet(p) for p in sorted((root / "sequences" / TRAIN_DS).glob("*.parquet"))],
                  ignore_index=True)
-feats = pd.concat([pd.read_parquet(p, columns=["trace_name", "cycle_idx", "actor_id", *fs.ACTOR_FEATURES])
-                   for p in sorted((root / "actor_features" / TRAIN_DS).glob("*.parquet"))], ignore_index=True)
-data = data.merge(feats, on=["trace_name", "cycle_idx", "actor_id"], how="left", validate="one_to_one")
-del feats
 
 TOK = np.frombuffer(b"".join(data["tokens"].tolist()), dtype=np.int8).reshape(
     len(data), fs.SEQ_LEN, len(fs.TOKEN_FIELDS)).astype(np.int64)
@@ -979,13 +975,10 @@ if space_url:
     headers = {"Authorization": f"Bearer {HF_TOKEN}"} if CONFIG["private_space"] and HF_TOKEN else {}
     h = requests.get(space_url + "/health", headers=headers, timeout=60)
     print("health:", h.status_code, h.json())
-    root = dataset_root(["system_stats/*", "actor_features/*", "sequences/*"])
+    root = dataset_root(["system_stats/*", "sequences/*"])
     s_row = pd.read_parquet(sorted((root / "system_stats").glob("*/*.parquet"))[0]).iloc[-1]
     seq_file = sorted((root / "sequences").glob("*/*.parquet"))[0]
-    feat_file = root / "actor_features" / seq_file.parent.name / seq_file.name.replace("_sequences", "_actor")
-    one_cycle = pd.read_parquet(seq_file).drop_duplicates("actor_id").head(5)
-    a_rows = one_cycle.merge(pd.read_parquet(feat_file, columns=["cycle_idx", "actor_id", *fs.ACTOR_FEATURES]),
-                             on=["cycle_idx", "actor_id"])
+    a_rows = pd.read_parquet(seq_file).drop_duplicates("actor_id").head(5)
     payload = {"cycle_idx": int(s_row["cycle_idx"]), "system_stats": [float(s_row[c]) for c in fs.SYSTEM_STATS],
                "actors": [{"actor_id": int(r.actor_id), "features": [float(r[c]) for c in fs.ACTOR_FEATURES],
                            "tokens": np.frombuffer(r.tokens, dtype=np.int8).reshape(-1, len(fs.TOKEN_FIELDS)).tolist()}

@@ -21,9 +21,11 @@ import datetime as dt
 import logging
 import os
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from critiq.config import Config
@@ -36,6 +38,9 @@ from critiq.schema import DATASETS
 from critiq.traces import holdout_traces, list_traces, load_trace, split_bounds_us
 
 logger = logging.getLogger(__name__)
+
+UPLOAD_ATTEMPTS = 4
+UPLOAD_RETRY_S = 60
 
 
 class HubConfigError(RuntimeError):
@@ -139,6 +144,28 @@ def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
     return out, counts
 
 
+def _sample_system_rows(df: pd.DataFrame, caps: dict[str, int], n_files: int,
+                        rng: np.random.Generator) -> pd.DataFrame:
+    """Rows of one system-statistics table to upload.
+
+    The VAE trains on a sample anyway (notebook 02, ``max_rows``), so with
+    ``labeling.system_rows_pushed`` set only full-window rows are kept, at most
+    ``cap / n_files`` per split (seeded), with the statistics stored as float32.
+    Without the setting the whole table is uploaded unchanged.
+    """
+    if not caps:
+        return df
+    df = df[df["window_full"]]
+    keep = []
+    for split, g in df.groupby("split", sort=True):
+        cap = max(1, caps.get(str(split), len(g)) // n_files)
+        keep.append(g if len(g) <= cap else g.iloc[np.sort(rng.choice(len(g), cap, replace=False))])
+    out = pd.concat(keep).sort_values("cycle_idx", kind="stable").reset_index(drop=True) if keep else df
+    stats = [c for c in feature_spec.SYSTEM_STATS if c in out.columns]
+    out[stats] = out[stats].astype(np.float32)
+    return out
+
+
 def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
     """Build the stage-2 folder from Phase 7 outputs (system stats, labels)."""
     import json
@@ -149,11 +176,15 @@ def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
     out.mkdir(parents=True)
     counts: dict[str, int] = {}
     revs: set[str] = set()
+    files = {ds: sorted((cfg.resolve_path("features") / ds).glob("*_system.parquet")) for ds in DATASETS}
+    n_files = max(1, sum(len(v) for v in files.values()))
+    caps = {str(k): int(v) for k, v in dict(cfg.labeling.get("system_rows_pushed") or {}).items()}
+    rng = np.random.default_rng(int(cfg.seed))
     for ds in DATASETS:
-        d = cfg.resolve_path("features") / ds
-        for f in sorted(d.glob("*_system.parquet")) if d.is_dir() else []:
+        for f in files[ds]:
             df = pd.read_parquet(f)
             revs.update(df["clf_revision"].astype(str).unique())
+            df = _sample_system_rows(df, caps, n_files, rng)
             dst = out / "system_stats" / ds / f.name
             dst.parent.mkdir(parents=True, exist_ok=True)
             df.to_parquet(dst, index=False)
@@ -162,6 +193,8 @@ def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
     if labels.is_file():
         pl = pd.read_parquet(labels)
         revs.update(pl["clf_revision"].astype(str).unique())
+        stats = [c for c in feature_spec.SYSTEM_STATS if c in pl.columns]
+        pl[stats] = pl[stats].astype(np.float32)
         (out / "priority_labels").mkdir()
         pl.to_parquet(out / "priority_labels" / "priority_labels.parquet", index=False)
         counts["priority_labels"] = len(pl)
@@ -198,7 +231,21 @@ def push_data(cfg: Config, stage: int, dry_run: bool = False) -> dict[str, Any]:
     api = HfApi(token=hf_token())
     api.create_repo(rid, repo_type="dataset", private=True, exist_ok=True)
     msg = f"stage {stage} data: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())) + f" (cfg {cfg.hash()})"
-    info = api.upload_folder(folder_path=str(folder), repo_id=rid, repo_type="dataset", commit_message=msg)
+    # The full actor tables are large and no notebook needs them (the sampled sequences carry the
+    # features of their rows), so they stay local unless labeling.upload_actor_tables is set.
+    skip = None if stage != 1 or cfg.labeling.get("upload_actor_tables", False) else ["actor_features/**"]
+    info = None
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):  # a slow or flaky uplink should not end an unattended run
+        try:
+            info = api.upload_folder(folder_path=str(folder), repo_id=rid, repo_type="dataset", commit_message=msg,
+                                     ignore_patterns=skip)
+            break
+        except (OSError, RuntimeError) as e:  # connection errors from the upload backend
+            if attempt == UPLOAD_ATTEMPTS:
+                raise
+            logger.warning("upload attempt %d/%d failed (%s); retrying in %d s", attempt, UPLOAD_ATTEMPTS, e,
+                           UPLOAD_RETRY_S)
+            time.sleep(UPLOAD_RETRY_S)
     result["commit"] = getattr(info, "oid", None)
     logger.info("pushed stage %d to %s (%s)", stage, rid, result["commit"])
     return result

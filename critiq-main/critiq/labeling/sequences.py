@@ -4,6 +4,7 @@ For a labelled actor-feature table of one trace, sample at most
 ``labeling.rows_per_actor_per_day`` rows per actor per day (seeded) and attach
 each row's request-token sequence — exactly what the classifier will read at
 runtime for that actor and cycle (see :mod:`critiq.tier1_observer.tokens`).
+The row's 12 actor features are kept too (the Random Forest baseline trains on them).
 
 Rows without a class label (``label == -1``) are kept: the generative
 pre-training (next-request prediction) needs no labels.
@@ -26,7 +27,7 @@ from critiq.tier1_observer.observer import tokens_fn
 from critiq.traces import load_trace
 
 KEEP = ["dataset", "trace_name", "actor_id", "actor_key", "cycle_idx", "t_end_us", "split", "is_holdout",
-        "label", "rule_class"]
+        "label", "rule_class", *fs.ACTOR_FEATURES]
 DAY_US = 86_400_000_000
 
 
