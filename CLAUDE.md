@@ -22,6 +22,38 @@ train VAE (02) → train MLP (03) → deploy Space (04) → pull models → expe
 If a stage fails: read `critiq-main/data/training/<stage>.log` or `critiq-main/research/logs/critiq.log`,
 fix, then `run-all --restart-from <stage>`.
 
+## Redesign in progress (2 Oct 2026) — read before running anything
+
+The first real run showed the original design cannot produce a result: every MSR file is one
+volume = one actor, and a volume replayed alone on its own disk never competes with anything.
+Agreed with the user (who allows architecture changes): the goal is **lower latency-critical
+latency than `mq-deadline`**, with models that differ from the inspiration paper (ACARS:
+Random Forest + DQN for CPU scheduling on synthetic data).
+
+Done:
+
+* **Shared devices** (`critiq/devices.py`, config section `devices`, run-all stage `devices`):
+  groups of volumes replayed at their recorded times on one simulated disk array, sized from
+  the offered load. Later stages read `data/devices/msr/`; parse and calibrate still use the
+  volumes (`list_traces(..., volumes=True)`). Hold-out device: `mix_c`.
+* **`mq-deadline` with I/O priority classes** (as Linux has): P0 real-time, P1/P2 best-effort,
+  P3 idle, 10 s aging. At default priorities it is unchanged plain mq-deadline.
+* Go/no-go on 24 ten-minute segments (rule-copy RF, static class→priority map): in this
+  simulator plain mq-deadline beats noop/kyber/BFQ by a wide margin (it sorts by disk position),
+  so **CritiQ must drive mq-deadline, not BFQ**. Static priorities on mq-deadline lowered
+  latency-critical P99 in 19 of 24 segments (typically 3–40% in busy ones; worst case +6%),
+  paid for by maintenance/system I/O.
+
+Still to do: make mq-deadline the CritiQ scheduler everywhere (priority labels, experiments,
+dashboard); replace the Random Forest with a small GPT-style Transformer over each actor's
+request sequence (RF kept only as an ablation); stage-2 resume + memory cap for priority
+labels; delete the stale per-volume files in `data/features/msr` before re-running features;
+then `run-all --restart-from features`.
+
+Hugging Face account is now **CipherSmit**. The project lives at
+`C:/Users/Smit/Major_critq/CritQ`, outside OneDrive (OneDrive ran out of memory trying to
+sync the traces).
+
 ## Decisions made with the user (do not silently revert)
 
 * **MSR only.** FIU and Alibaba could not be downloaded.
