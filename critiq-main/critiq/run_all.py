@@ -28,6 +28,7 @@ folder) — useful for a first look or for testing.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -47,6 +48,26 @@ STAGES: tuple[str, ...] = ("check", "parse", "devices", "calibrate", "features",
                            "push2", "train_vae", "train_mlp", "deploy", "pull", "research")
 NOTEBOOKS = {"train_clf": "01_train_classifier.ipynb", "train_vae": "02_train_beta_vae.ipynb",
              "train_mlp": "03_train_policy_mlp.ipynb", "deploy": "04_deploy_hf_space.ipynb"}
+
+
+@contextlib.contextmanager
+def keep_awake():  # noqa: ANN201
+    """Ask Windows not to idle-sleep while the pipeline runs.
+
+    An application-level request (like a video player's): no setting is changed and
+    it ends with the process. A closed lid still sleeps. No effect on other systems.
+    """
+    if sys.platform != "win32":
+        yield
+        return
+    import ctypes
+
+    continuous, system_required = 0x80000000, 0x00000001
+    ctypes.windll.kernel32.SetThreadExecutionState(continuous | system_required)
+    try:
+        yield
+    finally:
+        ctypes.windll.kernel32.SetThreadExecutionState(continuous)
 
 
 class StageError(RuntimeError):
@@ -303,13 +324,14 @@ class RunAll:
 
     # ------------------------------------------------------------------ run
     def run(self, until: str | None = None) -> None:
-        for stage in STAGES:
-            if self.done(stage):
-                logger.info("[skip] %s (done %s)", stage, self.state[stage].get("at"))
-            else:
-                logger.info("[stage] %s", stage)
-                t = time.time()
-                getattr(self, f"stage_{stage}")()
-                logger.info("[done] %s in %.1f min", stage, (time.time() - t) / 60)
-            if stage == until:
-                break
+        with keep_awake():
+            for stage in STAGES:
+                if self.done(stage):
+                    logger.info("[skip] %s (done %s)", stage, self.state[stage].get("at"))
+                else:
+                    logger.info("[stage] %s", stage)
+                    t = time.time()
+                    getattr(self, f"stage_{stage}")()
+                    logger.info("[done] %s in %.1f min", stage, (time.time() - t) / 60)
+                if stage == until:
+                    break
