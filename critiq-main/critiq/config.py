@@ -86,6 +86,11 @@ class Config(ConfigNode):
         """Return a 12-hex-digit SHA-256 of the canonical JSON form of the config."""
         return config_hash(self.to_dict())
 
+    def hash_of(self, *sections: str) -> str:
+        """Hash of only the named top-level sections (for caches that depend on part of the config)."""
+        data = self.to_dict()
+        return config_hash({k: data.get(k) for k in sections})
+
 
 def config_hash(data: Mapping[str, Any]) -> str:
     """Hash a config mapping deterministically (key order does not matter)."""

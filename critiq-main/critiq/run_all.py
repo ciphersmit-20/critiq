@@ -288,7 +288,7 @@ class RunAll:
         from critiq.cli import main as cli_main
         from critiq.experiments import run_experiment
 
-        names = ["main_comparison", "ablations", "robustness"]
+        names = ["main_comparison", "typical_load", "ablations", "robustness"]
         if self.deploy_enabled:
             names.append("api_consistency")
         for n in names:

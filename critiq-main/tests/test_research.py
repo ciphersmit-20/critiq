@@ -50,7 +50,7 @@ def test_research_pipeline_regenerates_everything(tmp_path, monkeypatch) -> None
 
     jobs = plan(cfg, "robustness")
     assert {j.test for j in jobs} >= {"cold_start", "unseen_alibaba", "sudden_shift", "homogeneous", "complex_mix"}
-    for name in ("main_comparison", "ablations", "robustness"):
+    for name in ("main_comparison", "typical_load", "ablations", "robustness"):
         assert run_experiment(cfg, name, n_jobs=1)["runs"] > 0
     assert run_experiment(cfg, "api_consistency").get("skipped")  # no Space in tests: skipped, not crashed
     runs = list_runs(cfg)

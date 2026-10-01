@@ -117,7 +117,8 @@ def build_trace(cfg: Config, job: Job, client: Any) -> tuple[Trace | None, str]:
     p, ds, tr, s = job.params, job.dataset, job.traces[0], job.seed
     period = p.get("period", "test")
     if job.kind == "segment":
-        return seeded_segment(cfg, ds, tr, period, float(p["segment_s"]), s), ""
+        return seeded_segment(cfg, ds, tr, period, float(p["segment_s"]), s, p.get("pick", "random"),
+                              float(p.get("busy_fraction", 0.1))), ""
     if job.kind == "cold_start":
         return first_seconds(cfg, ds, tr, period, float(p.get("seconds", 10))), ""
     if job.kind == "homogeneous":
@@ -200,7 +201,8 @@ def run_api_consistency(cfg: Config, spec: dict[str, Any]) -> dict[str, Any]:
     for seg in spec.get("segments", []):
         for tr in _traces(cfg, seg["dataset"], seg.get("traces")):
             for s in _seeds(cfg, spec):
-                trace = seeded_segment(cfg, seg["dataset"], tr, seg.get("period", "test"), float(seg["segment_s"]), s)
+                trace = seeded_segment(cfg, seg["dataset"], tr, seg.get("period", "test"), float(seg["segment_s"]), s,
+                                       seg.get("pick", "random"), float(seg.get("busy_fraction", 0.1)))
                 table, summ = compare_clients(trace, cfg, remote, local)
                 table["segment"] = trace.name
                 tables.append(table)
@@ -236,4 +238,4 @@ def run_experiment(cfg: Config, name: str, mode: str | None = None, n_jobs: int 
     return {"experiment": name, "jobs": len(jobs), "runs": len(runs)}
 
 
-EXPERIMENTS: tuple[str, ...] = ("main_comparison", "ablations", "robustness", "api_consistency")
+EXPERIMENTS: tuple[str, ...] = ("main_comparison", "typical_load", "ablations", "robustness", "api_consistency")

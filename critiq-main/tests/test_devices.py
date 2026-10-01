@@ -73,3 +73,19 @@ def test_mq_deadline_serves_realtime_class_first_and_ages_idle(cfg) -> None:
     plain = Engine(req, HDDModel(span_bytes=1 << 30), make_scheduler("mq_deadline", cfg.sim), n_actors=2)
     plain.run()
     assert plain.start_us[1::2].max() > plain.start_us[2::2].min()  # without priorities they interleave
+
+
+def test_busy_segments_come_from_the_busiest_windows(cfg) -> None:
+    from critiq.segments import busy_starts, load_profile, seeded_segment
+
+    make_processed_trace(cfg, "msr", "m1", n=20000, duration_s=400.0, seed=5)
+    counts = load_profile(cfg, "msr", "m1", 20.0)
+    assert counts.sum() == 20000
+    starts = busy_starts(cfg, "msr", "m1", "train", 20.0, 0.25)
+    bins = (starts // 20_000_000).astype(int)
+    lo, hi = 0, int(400 * 0.7) // 20  # windows of the train period
+    assert len(bins) == 4 and bins.max() < hi
+    assert counts[bins].min() >= np.sort(counts[lo:hi])[-4]
+    picked = {seeded_segment(cfg, "msr", "m1", "train", 20.0, s, "busy", 0.25).name for s in range(42, 46)}
+    assert len(picked) == 4  # consecutive seeds take different busy windows
+    assert seeded_segment(cfg, "msr", "m1", "train", 20.0, 42, "busy", 0.25).name in picked

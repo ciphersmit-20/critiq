@@ -587,6 +587,7 @@ ablation variant `vae_plain/` (beta = 0, no auxiliary loss).
     "active_unit_kl": 0.01,
     "train_plain_variant": True,
     "tsne_sample": 3000,
+    "max_rows": {"train": 400000, "val": 100000, "test": 200000},   # seeded sample per split; bounds memory and time
     "targets": {"active_units": 16, "aux_r2": 0.5, "silhouette": 0.3},
 }'''),
     code(SETUP),
@@ -596,9 +597,21 @@ ablation variant `vae_plain/` (beta = 0, no auxiliary loss).
 clf_revision = check_clf_revision(json.loads((root / "stage2.json").read_text()))
 
 files = sorted((root / "system_stats").glob("*/*.parquet"))
-sysdf = pd.concat([pd.read_parquet(p) for p in files], ignore_index=True)
-assert list(sysdf.columns[sysdf.columns.isin(fs.SYSTEM_STATS)]) == list(fs.SYSTEM_STATS)
-sysdf = sysdf[sysdf["window_full"]].reset_index(drop=True)
+cols = [*fs.SYSTEM_STATS, "aux_target", "window_full", "split", "dataset", "is_holdout"]
+rng_rows = np.random.default_rng(SEED)
+parts, n_seen = [], 0
+for p in files:   # one file at a time, keeping a seeded sample of each split: memory stays bounded
+    part = pd.read_parquet(p, columns=cols)
+    part = part[part["window_full"]]
+    n_seen += len(part)
+    keep = []
+    for name, g in part.groupby("split", sort=True):
+        cap = max(1, int(CONFIG["max_rows"].get(name, len(g)) / len(files)))
+        keep.append(g if len(g) <= cap else g.iloc[np.sort(rng_rows.choice(len(g), cap, replace=False))])
+    parts.append(pd.concat(keep))
+sysdf = pd.concat(parts, ignore_index=True)
+del parts, part
+print(f"system-statistics rows with a full window: {n_seen:,}; kept {len(sysdf):,}")
 S = sysdf[list(fs.SYSTEM_STATS)].to_numpy(np.float64)
 aux = sysdf["aux_target"].to_numpy(np.float64)
 is_hold = ((sysdf["dataset"] == "alibaba") | sysdf.get("is_holdout", False)).to_numpy(bool)

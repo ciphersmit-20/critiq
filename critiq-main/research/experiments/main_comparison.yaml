@@ -1,12 +1,14 @@
 name: main_comparison
 description: >
-  Headline result. Linux-like schedulers at default priorities vs mq-deadline with a static
-  class-to-priority map vs mq-deadline + CritiQ, on the test period of every device/trace.
-  Each seed draws a different segment start inside the test period.
+  Headline result, measured where scheduling matters: on the busiest 10% of the 10-minute
+  windows of each device's test period (by request count), when requests compete for the disk.
+  Linux-like schedulers at default priorities vs mq-deadline with a static class-to-priority
+  map vs mq-deadline + CritiQ. Each seed takes a different busy window.
+  The same comparison on randomly chosen windows is the `typical_load` experiment.
 segments:
-  - {dataset: fiu, traces: all, period: test, segment_s: 600}
-  - {dataset: msr, traces: all, period: test, segment_s: 600}
-  - {dataset: alibaba, traces: all, period: test, segment_s: 600}
+  - {dataset: fiu, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
+  - {dataset: msr, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
+  - {dataset: alibaba, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
 seeds: eval            # use eval.seeds from the config
 arms:
   - {name: noop, scheduler: noop, policy: baseline}

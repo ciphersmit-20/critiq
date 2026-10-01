@@ -440,7 +440,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     dp.set_defaults(func=cmd_dashboard)
 
     ep = sub.add_parser("experiment", help="run an experiment defined in research/experiments")
-    ep.add_argument("name", choices=["main_comparison", "ablations", "robustness", "api_consistency", "all"])
+    ep.add_argument("name", choices=["main_comparison", "typical_load", "ablations", "robustness",
+                                     "api_consistency", "all"])
     ep.add_argument("--mode", default=None, choices=["remote", "hub_local"])
     ep.add_argument("--jobs", type=int, default=1, help="parallel segments (joblib)")
     ep.add_argument("--force", action="store_true", help="re-run segments that already have results")

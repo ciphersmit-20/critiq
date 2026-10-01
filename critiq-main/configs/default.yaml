@@ -114,6 +114,10 @@ labeling:
   label_source: msr_behavior_rules
   fiu_map_min_coverage: 0.95          # fiu_process_map.csv must cover this share of FIU requests
   rows_per_actor_per_day: 2000        # classifier training cap per actor per day (sampled when staging data)
+  # Whole traces are held in memory while building stage-2 data. On a 16 GB laptop keep these
+  # low; with 32 GB or more, 2 and 3 are fine.
+  parallel_traces: 1                  # traces classified + replayed at once (system statistics)
+  parallel_label_traces: 2            # traces replayed at once for priority labels
   # Transparent threshold rules: MSR training labels when label_source = msr_behavior_rules;
   # otherwise only MSR test-time sanity labels and the FIU candidate dump's suggestions.
   behavior_rules:

@@ -33,7 +33,8 @@ from critiq.traces import load_trace
 logger = logging.getLogger(__name__)
 
 LABEL_DATASETS = ("fiu", "msr")
-MAX_TRACE_WORKERS = 2  # each worker holds one whole trace plus its request index
+# Config sections the class tables and system statistics depend on (a change elsewhere keeps them).
+STAGE2_SECTIONS = ("cycle_ms", "features", "classes", "split", "stabilizer", "sim", "devices")
 
 
 def _stamp(path, column: str = "clf_revision") -> set[str]:  # noqa: ANN001
@@ -50,7 +51,7 @@ def process_trace(cfg: Config, dataset: str, name: str, max_cycles: int | None =
     client = client or HubLocalClient(cfg)
     d = cfg.resolve_path("features") / dataset
     actor_path, classes_path, system_path = (d / f"{name}_{k}.parquet" for k in ("actor", "classes", "system"))
-    tag = f"{client.revision}|{cfg.hash()}|{max_cycles}"
+    tag = f"{client.revision}|{cfg.hash_of(*STAGE2_SECTIONS)}|{max_cycles}"
     n_actor = pq.ParquetFile(actor_path).metadata.num_rows
     classes_ok = classes_path.is_file() and _stamp(classes_path, "stage2_tag") == {tag} \
         and pq.ParquetFile(classes_path).metadata.num_rows == n_actor
@@ -90,7 +91,8 @@ def build_system_tables(
             todo.append((ds, f.name[: -len("_actor.parquet")]))
     if not todo:
         raise FileNotFoundError("no actor features found; run `critiq features` first")
-    workers = 1 if n_jobs == 1 else min(MAX_TRACE_WORKERS, len(todo), n_jobs if n_jobs > 0 else MAX_TRACE_WORKERS)
+    cap = int(cfg.labeling.get("parallel_traces", 1))  # each worker holds a whole trace plus its request index
+    workers = 1 if n_jobs == 1 else max(1, min(cap, len(todo), n_jobs if n_jobs > 0 else cap))
     if workers == 1:
         res = [process_trace(cfg, ds, name, max_cycles, client) for ds, name in todo]
     else:  # each worker loads the pulled models itself

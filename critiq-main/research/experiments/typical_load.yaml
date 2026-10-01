@@ -1,0 +1,14 @@
+name: typical_load
+description: >
+  The main comparison on randomly chosen 10-minute windows of the test period. Most of them
+  are lightly loaded, so little or no difference is expected; this shows what CritiQ costs or
+  gains when the disk is not contended.
+segments:
+  - {dataset: fiu, traces: all, period: test, segment_s: 600}
+  - {dataset: msr, traces: all, period: test, segment_s: 600}
+  - {dataset: alibaba, traces: all, period: test, segment_s: 600}
+seeds: eval
+arms:
+  - {name: mq_deadline, scheduler: mq_deadline, policy: baseline}
+  - {name: static_map, scheduler: mq_deadline, policy: static_map}
+  - {name: critiq, scheduler: mq_deadline, policy: critiq}

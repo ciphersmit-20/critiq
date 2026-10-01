@@ -51,10 +51,10 @@ def report(cfg, comp: str) -> dict | None:  # noqa: ANN001
     return json.loads(p.read_text()) if p.is_file() else None
 
 
-def headline(cfg) -> list[str]:  # noqa: ANN001
-    p = tables_dir(cfg) / "main_comparison.csv"
+def headline(cfg, experiment: str = "main_comparison") -> list[str]:  # noqa: ANN001
+    p = tables_dir(cfg) / f"{experiment}.csv"
     if not p.is_file():
-        return ["_No main_comparison results yet — run `critiq experiment main_comparison`._"]
+        return [f"_No {experiment} results yet — run `critiq experiment {experiment}`._"]
     t = pd.read_csv(p)
     lines = []
     for cls in ("latency_critical", "all"):
@@ -67,7 +67,7 @@ def headline(cfg) -> list[str]:  # noqa: ANN001
                 f"(95% CI {b.p99_ci_lo_ms:.2f}–{b.p99_ci_hi_ms:.2f}); change {c.p99_vs_base_pct:+.1f}% "
                 f"over {int(c.segments)} segments.")
     sig = tables_dir(cfg) / "significance.csv"
-    if sig.is_file():
+    if sig.is_file() and experiment == "main_comparison":
         s = pd.read_csv(sig)
         row = s[(s["arm"] == CRITIQ_ARM) & (s["scope"] == "all datasets")]
         if len(row):
@@ -76,7 +76,7 @@ def headline(cfg) -> list[str]:  # noqa: ANN001
                          f"{r.median_rel_change_pct:+.1f}%, {int(r.wins)} wins / {int(r.losses)} losses, "
                          f"Wilcoxon p = {r.wilcoxon_p:.3g}, "
                          f"rank-biserial r = {r.rank_biserial:+.2f}.")
-    return lines or ["_main_comparison has no mq-deadline/CritiQ pair to compare._"]
+    return lines or [f"_{experiment} has no mq-deadline/CritiQ pair to compare._"]
 
 
 def missed_targets(cfg) -> list[str]:  # noqa: ANN001
@@ -120,10 +120,12 @@ def main() -> int:
         "- Parsed traces: " + ", ".join(f"{k} {v}" for k, v in traces.items()) + ".",
         f"- Saved runs: {len(runs)} across {runs['experiment'].nunique() if len(runs) else 0} experiments; "
         f"seeds {list(cfg.eval.seeds)}; cycle {cfg.cycle_ms} ms; device profile `{cfg.sim.device_profile}`.",
-        "- Main comparison: mq-deadline + CritiQ against plain mq-deadline, noop, Kyber, BFQ and mq-deadline with a "
-        "static class map, "
+        "- Main comparison (busy windows) and typical load (random windows): mq-deadline + CritiQ against plain "
+        "mq-deadline, noop, Kyber, BFQ and mq-deadline with a static class map, "
         "on test-period segments (splits are by time; Alibaba is a hold-out dataset).", "",
-        "## Headline", "", *headline(cfg), "",
+        "## Headline (busy periods: the busiest 10% of 10-minute windows of each test period)", "",
+        *headline(cfg), "",
+        "## Typical load (randomly chosen windows of the test period)", "", *headline(cfg, "typical_load"), "",
         "## Robustness (never worse than mq-deadline + tolerance)", "", section_table(cfg, "robustness"),
         "## Ablations", "", section_table(cfg, "ablations"),
         "## Models", "", "### Trace Transformer (Tier 2 classifier)", "", section_table(cfg, "classifier_metrics"),

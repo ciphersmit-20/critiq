@@ -2,6 +2,8 @@
 
 * :func:`seeded_segment` — a ``segment_s`` window inside a split period, its
   start drawn from the seed (the seed is what varies between repeated runs).
+  ``pick="busy"`` draws it from the busiest windows of the period instead: a
+  prioritiser only has something to do while requests are competing.
 * :func:`first_seconds` — the first N seconds of a period (cold start).
 * :func:`filter_actors` — keep only some actors (homogeneous / all-critical).
 * :func:`splice` — overlay another segment's requests from time ``at_s`` on
@@ -18,9 +20,10 @@ import hashlib
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from critiq.config import Config
-from critiq.traces import Trace, load_trace, split_bounds_us
+from critiq.traces import Trace, load_trace, processed_dir, split_bounds_us
 
 
 def _seed_for(seed: int, *parts: str) -> int:
@@ -46,12 +49,51 @@ def period_bounds(cfg: Config, dataset: str, name: str, period: str) -> tuple[in
     return split_bounds_us(cfg, int(meta["duration_s"] * 1e6), dataset, name)[period]
 
 
-def seeded_segment(cfg: Config, dataset: str, name: str, period: str, segment_s: float, seed: int) -> Trace:
-    """A ``segment_s`` window inside ``period``, start chosen by ``seed`` (whole period if shorter)."""
+def load_profile(cfg: Config, dataset: str, name: str, bin_s: float) -> np.ndarray:
+    """Requests per ``bin_s`` window over the whole trace (cached next to the trace)."""
+    d = processed_dir(cfg, dataset)
+    cache = d / f"{name}_load_{int(bin_s)}s.npy"
+    src = d / f"{name}.parquet"
+    if cache.is_file() and cache.stat().st_mtime >= src.stat().st_mtime:
+        return np.load(cache)
+    ts = pq.read_table(src, columns=["ts_us"])["ts_us"].to_numpy()
+    counts = np.bincount((ts // int(bin_s * 1e6)).astype(np.int64))
+    np.save(cache, counts)
+    return counts
+
+
+def busy_starts(cfg: Config, dataset: str, name: str, period: str, segment_s: float, fraction: float) -> np.ndarray:
+    """Start times (µs) of the busiest ``fraction`` of the ``segment_s`` windows lying inside ``period``."""
     lo, hi = period_bounds(cfg, dataset, name, period)
     seg = int(segment_s * 1e6)
+    counts = load_profile(cfg, dataset, name, segment_s)
+    bins = np.arange(-(-lo // seg), min(hi // seg, len(counts)))
+    if not len(bins):
+        return np.empty(0, dtype=np.int64)
+    k = max(1, int(np.ceil(len(bins) * fraction)))
+    top = bins[np.argsort(-counts[bins], kind="stable")[:k]]
+    return np.sort(top) * seg
+
+
+def seeded_segment(cfg: Config, dataset: str, name: str, period: str, segment_s: float, seed: int,
+                   pick: str = "random", busy_fraction: float = 0.1) -> Trace:
+    """A ``segment_s`` window inside ``period``, start chosen by ``seed`` (whole period if shorter).
+
+    ``pick="random"``: anywhere in the period. ``pick="busy"``: one of the busiest
+    ``busy_fraction`` of the period's windows (by request count); consecutive seeds
+    get different windows.
+    """
+    lo, hi = period_bounds(cfg, dataset, name, period)
+    seg = int(segment_s * 1e6)
+    starts = busy_starts(cfg, dataset, name, period, segment_s, busy_fraction) if pick == "busy" else None
+    if pick not in ("random", "busy"):
+        raise ValueError(f"pick must be random|busy, got {pick!r}")
     if hi - lo <= seg:
         t0, t1 = lo, hi
+    elif starts is not None and len(starts):
+        order = np.random.default_rng(_seed_for(0, dataset, name, period, "busy")).permutation(starts)
+        t0 = int(order[seed % len(order)])
+        t1 = t0 + seg
     else:
         rng = np.random.default_rng(_seed_for(seed, dataset, name, period))
         t0 = int(rng.integers(lo, hi - seg))

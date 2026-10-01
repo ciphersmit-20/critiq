@@ -5,4 +5,5 @@ description: >
   Needs a running Space (huggingface.space_url) and pulled models.
 segments:
   - {dataset: fiu, traces: first, period: test, segment_s: 300}
+  - {dataset: msr, traces: first, period: test, segment_s: 300, pick: busy}
 seeds: [42]

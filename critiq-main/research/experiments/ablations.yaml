@@ -1,11 +1,11 @@
 name: ablations
 description: >
-  Which parts of CritiQ matter. Same segments as main_comparison (FIU + MSR test periods),
+  Which parts of CritiQ matter. Same busy segments as main_comparison (FIU + MSR test periods),
   full CritiQ vs one component removed at a time. plain_ae needs the vae_plain/ model;
   rf_classifier swaps the Trace Transformer for the Random Forest baseline (rf/).
 segments:
-  - {dataset: fiu, traces: all, period: test, segment_s: 600}
-  - {dataset: msr, traces: all, period: test, segment_s: 600}
+  - {dataset: fiu, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
+  - {dataset: msr, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
 seeds: eval
 arms:
   - {name: mq_deadline, scheduler: mq_deadline, policy: baseline}

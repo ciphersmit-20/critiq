@@ -2,7 +2,7 @@
 bootstrap 95% CIs for P99 (segments resampled as whole units, because requests within
 a segment are not independent).
 
-Writes ``tables/main_comparison``, ``tables/ablations`` and ``tables/per_run_latency``.
+Writes ``tables/main_comparison``, ``tables/typical_load``, ``tables/ablations`` and ``tables/per_run_latency``.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def main() -> int:
     pcts = list(cfg.eval.percentiles)
     out = tables_dir(cfg)
     all_rows = []
-    for exp in ("main_comparison", "ablations"):
+    for exp in ("main_comparison", "typical_load", "ablations"):
         df = per_run_latency(cfg, exp)
         if df.empty:
             continue

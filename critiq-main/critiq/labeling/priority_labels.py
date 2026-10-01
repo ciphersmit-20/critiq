@@ -84,7 +84,9 @@ def _run_branch(eng: Engine, snap: Any, prios: dict[int, int], t_start: int, t_h
 
 
 NUMERIC_COLUMNS = ["ts_us", "actor_id", "op", "offset_bytes", "size_bytes"]
-MAX_LABEL_WORKERS = 3  # each worker holds one whole trace in memory
+# Config sections the labels depend on (a change elsewhere keeps finished parts).
+LABEL_SECTIONS = ("seed", "cycle_ms", "features", "classes", "split", "stabilizer", "sim", "devices", "cost",
+                  "class_map", "feedback")
 
 
 def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_path: str,
@@ -192,7 +194,7 @@ def _label_part(cfg: Config, dataset: str, name: str, classes_path: str, system_
     parts = cfg.resolve_path("labels") / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     out, tag = parts / f"{dataset}__{name}.parquet", parts / f"{dataset}__{name}.json"
-    stamp = {"clf_revision": clf_revision, "config_hash": cfg.hash(), "n_pairs": int(len(pairs)),
+    stamp = {"clf_revision": clf_revision, "config_hash": cfg.hash_of(*LABEL_SECTIONS), "n_pairs": int(len(pairs)),
              "pairs_hash": hashlib.sha256(pairs.to_csv(index=False).encode()).hexdigest()[:16]}
     if out.is_file() and tag.is_file() and json.loads(tag.read_text(encoding="utf-8")) == stamp:
         logger.info("%s/%s: priority labels up to date", dataset, name)
@@ -208,8 +210,8 @@ def build_priority_labels(
 ) -> pd.DataFrame:
     """Label sampled pairs across traces; writes ``priority_labels.parquet`` and a report.
 
-    Traces are labelled in parallel (at most ``MAX_LABEL_WORKERS`` at once: each
-    worker holds a whole trace). A trace already labelled with the same
+    Traces are labelled in parallel (at most ``labeling.parallel_label_traces`` at
+    once: each worker holds a whole trace). A trace already labelled with the same
     classifier revision, config and sampled pairs is not redone.
     """
     pairs = sample_pairs(cfg, tables)
@@ -217,8 +219,8 @@ def build_priority_labels(
         delayed(_label_part)(cfg, ds, name, tables[(ds, name)][0], tables[(ds, name)][1], p, clf_revision)
         for (ds, name), p in pairs.items() if len(p)
     ]
-    workers = 1 if n_jobs == 1 else min(MAX_LABEL_WORKERS, len(jobs) or 1,
-                                        n_jobs if n_jobs > 0 else MAX_LABEL_WORKERS)
+    cap = int(cfg.labeling.get("parallel_label_traces", 2))
+    workers = 1 if n_jobs == 1 else max(1, min(cap, len(jobs) or 1, n_jobs if n_jobs > 0 else cap))
     paths = Parallel(n_jobs=workers)(jobs) if jobs else []
     parts = [pd.read_parquet(p) for p in paths]
     parts = [x for x in parts if len(x)]
