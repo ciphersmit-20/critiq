@@ -13,7 +13,7 @@ from critiq.inference.hub_local import HubLocalClient
 from critiq.pipeline import run_critiq
 from critiq.runs import save_run
 from critiq.traces import load_trace
-from tests.helpers import make_models, make_processed_trace
+from tests.helpers import PER_VOLUME, make_models, make_processed_trace
 
 AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
 APP = Path(__file__).resolve().parents[1] / "app" / "simulation_dashboard.py"
@@ -21,7 +21,7 @@ APP = Path(__file__).resolve().parents[1] / "app" / "simulation_dashboard.py"
 
 def test_dashboard_runs_simulation_and_shows_saved_runs(tmp_path, monkeypatch) -> None:
     root = tmp_path / "proj"
-    cfg = load_config(root=root)
+    cfg = load_config(root=root, overrides=PER_VOLUME)
     make_processed_trace(cfg, "msr", "m1", n=4000, duration_s=30.0, seed=3)
     pull_models(cfg, from_dir=make_models(tmp_path / "snapshot"))
     tr = load_trace(cfg, "msr", "m1")
@@ -29,6 +29,8 @@ def test_dashboard_runs_simulation_and_shows_saved_runs(tmp_path, monkeypatch) -
 
     data = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
     data["huggingface"]["space_url"] = "https://<hf-username>-critiq-v2-api.hf.space"  # no network in tests
+    data["devices"] = None
+    data["split"]["holdout_traces"] = {"msr": "auto"}
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(yaml.safe_dump(data), encoding="utf-8")
     monkeypatch.setenv("CRITIQ_CONFIG", str(cfg_path))

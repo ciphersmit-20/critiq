@@ -129,7 +129,7 @@ def extract_actor_features(cfg: Config, trace: Trace, max_cycles: int | None = N
     """Phase 4: per-actor features for every cycle of ``trace`` (noop replay)."""
     req = RequestArrays.from_frame(trace.events)
     cyc = int(cfg.cycle_ms * 1000)
-    eng = build_engine(cfg, req, "noop", trace.n_actors, trace.span_bytes)
+    eng = build_engine(cfg, req, "noop", trace.n_actors, trace.span_bytes, trace.spindles)
     obs = Observer(cfg, req, trace.n_actors, trace.meta, eng)
     n_cyc = _n_cycles(req, cyc, obs.window_s)
     if max_cycles:
@@ -175,7 +175,7 @@ def extract_system_stats(
     """
     req = RequestArrays.from_frame(trace.events)
     cyc = int(cfg.cycle_ms * 1000)
-    eng = build_engine(cfg, req, "noop", trace.n_actors, trace.span_bytes)
+    eng = build_engine(cfg, req, "noop", trace.n_actors, trace.span_bytes, trace.spindles)
     obs = Observer(cfg, req, trace.n_actors, trace.meta, eng)
     n_cyc = _n_cycles(req, cyc, obs.window_s)
     if max_cycles:

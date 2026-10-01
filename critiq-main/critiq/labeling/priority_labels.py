@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
-from critiq.config import Config, load_config
+from critiq.config import Config
 from critiq.inference.contract import CLASSES, SYSTEM_STATS
 from critiq.reporting import write_json
 from critiq.sim.engine import Engine, RequestArrays
@@ -82,10 +82,9 @@ def _run_branch(eng: Engine, snap: Any, prios: dict[int, int], t_start: int, t_h
         eng.advance_to(t)
 
 
-def label_trace(cfg_path: str | None, cfg_root: str | None, dataset: str, name: str,
+def label_trace(cfg: Config, dataset: str, name: str,
                 classes: pd.DataFrame, system: pd.DataFrame, pairs: pd.DataFrame, rf_revision: str) -> pd.DataFrame:
     """Label the sampled ``pairs`` (cycle_idx, actor_id) of one trace. Runs in a worker process."""
-    cfg = load_config(cfg_path, root=cfg_root)
     cyc = int(cfg.cycle_ms * 1000)
     H = int(cfg.cost.horizon_cycles)
     weights = {int(k): float(v) for k, v in cfg.cost.class_weights.items()}
@@ -95,7 +94,7 @@ def label_trace(cfg_path: str | None, cfg_root: str | None, dataset: str, name: 
 
     tr = load_trace(cfg, dataset, name)
     req = RequestArrays.from_frame(tr.events)
-    eng = build_engine(cfg, req, "bfq", tr.n_actors, tr.span_bytes)
+    eng = build_engine(cfg, req, "bfq", tr.n_actors, tr.span_bytes, tr.spindles)
     by_cycle = {int(c): g for c, g in classes.groupby("cycle_idx", sort=True)}
     sys_by_cycle = system.set_index("cycle_idx")
     targets = {int(c): g["actor_id"].astype(int).tolist() for c, g in pairs.groupby("cycle_idx")}
@@ -170,9 +169,8 @@ def build_priority_labels(
 ) -> pd.DataFrame:
     """Label sampled pairs across traces; writes ``priority_labels.parquet`` and a report."""
     pairs = sample_pairs(cfg, tables)
-    cfg_path = str(cfg.source) if cfg.source else None
     jobs = [
-        delayed(label_trace)(cfg_path, str(cfg.root), ds, name, tables[(ds, name)][0], tables[(ds, name)][1],
+        delayed(label_trace)(cfg, ds, name, tables[(ds, name)][0], tables[(ds, name)][1],
                              p, rf_revision)
         for (ds, name), p in pairs.items() if len(p)
     ]

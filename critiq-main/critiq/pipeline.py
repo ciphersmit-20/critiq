@@ -139,7 +139,7 @@ def run_critiq(
     if ablation is not None and ablation not in ABLATIONS:
         raise ValueError(f"ablation must be one of {ABLATIONS}")
     req = RequestArrays.from_frame(trace.events)
-    engine = build_engine(cfg, req, scheduler, trace.n_actors, trace.span_bytes)
+    engine = build_engine(cfg, req, scheduler, trace.n_actors, trace.span_bytes, trace.spindles)
     meta: dict[str, Any] = {
         "dataset": trace.dataset, "trace": trace.name, "scheduler": scheduler, "policy": policy,
         "ablation": ablation, "config_hash": cfg.hash(), "n_requests": len(req), "n_actors": trace.n_actors,

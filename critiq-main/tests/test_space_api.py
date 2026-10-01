@@ -112,10 +112,10 @@ def test_pipeline_decisions_identical_remote_vs_hub_local_500_cycles(space, tmp_
     from critiq.api_consistency import compare_clients
     from critiq.config import load_config
     from critiq.traces import load_trace
-    from tests.helpers import make_processed_trace
+    from tests.helpers import PER_VOLUME, make_processed_trace
 
     client, models = space
-    cfg = load_config(root=tmp_path / "main")
+    cfg = load_config(root=tmp_path / "main", overrides=PER_VOLUME)
     make_processed_trace(cfg, "msr", "m1", n=30000, duration_s=260.0, seed=7)
     tr = load_trace(cfg, "msr", "m1")
     remote = RemoteClient("http://testserver", session=client)

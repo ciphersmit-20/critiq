@@ -24,6 +24,8 @@ pytestmark = pytest.mark.slow
 
 def test_run_all_offline_from_raw_msr(tmp_path) -> None:
     data = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+    data["devices"] = None  # synthetic traces: every trace is its own device
+    data["split"]["holdout_traces"] = {"msr": "auto"}
     for k in data["paths"]:
         data["paths"][k] = str(tmp_path / data["paths"][k])
     data["eval"].update(seeds=[42], bootstrap_resamples=200)

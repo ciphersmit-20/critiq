@@ -4,18 +4,19 @@ Stages (each is skipped when already done, so the command can simply be re-run
 after an interruption; progress lives in ``data/run_all_state.json``):
 
  1. check      raw traces present; Hugging Face login works (unless ``--offline``)
- 2. parse      raw traces → unified Parquet
- 3. calibrate  fit the HDD model to MSR response times
- 4. features   Tier-1 actor features
- 5. push1      stage-1 data → private HF dataset repo
- 6. train_rf   notebook 01, executed locally on CPU → ``rf/`` on the model repo
- 7. labels     pull the RF; class-mix statistics, VAE targets, priority labels
- 8. push2      stage-2 data → dataset repo
- 9. train_vae  notebook 02 → ``vae/`` and ``vae_plain/``
-10. train_mlp  notebook 03 → ``mlp/``
-11. deploy     notebook 04 → the HF Space API (skipped with ``--no-deploy``)
-12. pull       download the final model snapshot
-13. research   experiments + calculations → tables, figures, SUMMARY.md
+ 2. parse      raw traces → unified Parquet (one file per volume)
+ 3. devices    shared devices: configured groups of volumes on one disk array
+ 4. calibrate  fit the HDD model to MSR response times
+ 5. features   Tier-1 actor features
+ 6. push1      stage-1 data → private HF dataset repo
+ 7. train_rf   notebook 01, executed locally on CPU → ``rf/`` on the model repo
+ 8. labels     pull the RF; class-mix statistics, VAE targets, priority labels
+ 9. push2      stage-2 data → dataset repo
+10. train_vae  notebook 02 → ``vae/`` and ``vae_plain/``
+11. train_mlp  notebook 03 → ``mlp/``
+12. deploy     notebook 04 → the HF Space API (skipped with ``--no-deploy``)
+13. pull       download the final model snapshot
+14. research   experiments + calculations → tables, figures, SUMMARY.md
 
 The notebooks are the same files used in Colab; here their code cells run as a
 plain Python script (no Jupyter kernel), with ``CONFIG`` overrides passed in the
@@ -41,7 +42,7 @@ from critiq.schema import DATASETS
 
 logger = logging.getLogger(__name__)
 
-STAGES: tuple[str, ...] = ("check", "parse", "calibrate", "features", "push1", "train_rf", "labels", "push2",
+STAGES: tuple[str, ...] = ("check", "parse", "devices", "calibrate", "features", "push1", "train_rf", "labels", "push2",
                            "train_vae", "train_mlp", "deploy", "pull", "research")
 NOTEBOOKS = {"train_rf": "01_train_random_forest.ipynb", "train_vae": "02_train_beta_vae.ipynb",
              "train_mlp": "03_train_policy_mlp.ipynb", "deploy": "04_deploy_hf_space.ipynb"}
@@ -183,7 +184,7 @@ class RunAll:
                 continue
             parser = make_parser(ds, self.cfg, max_devices=50 if ds == "alibaba" else None,
                                  time_window_s=(0.0, 3600.0) if ds == "alibaba" else None)
-            done = set(list_traces(self.cfg, ds))
+            done = set(list_traces(self.cfg, ds, volumes=True))
             for f in files:
                 if PARSERS[ds].trace_name_for(f) in done:
                     continue
@@ -194,11 +195,21 @@ class RunAll:
                     logger.error("skipping %s: %s", f.name, e)
         self._mark("parse", parsed=results)
 
+    def stage_devices(self) -> None:
+        from critiq.devices import build_devices, device_specs
+
+        built = {}
+        for ds in DATASETS:
+            if device_specs(self.cfg, ds):
+                built[ds] = {m["trace_name"]: {"actors": m["n_actors"], "disks": m["spindles"]}
+                             for m in build_devices(self.cfg, ds)}
+        self._mark("devices", **({"built": built} if built else {"skipped": "no devices configured"}))
+
     def stage_calibrate(self) -> None:
         from critiq.sim.calibrate import calibrate_msr
         from critiq.traces import list_traces
 
-        if not list_traces(self.cfg, "msr"):
+        if not list_traces(self.cfg, "msr", volumes=True):
             self._mark("calibrate", skipped="no MSR traces")
             return
         df = calibrate_msr(self.cfg, max_requests=2_000_000)

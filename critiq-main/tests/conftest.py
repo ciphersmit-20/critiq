@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from critiq.config import Config, load_config
+from tests.helpers import PER_VOLUME
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -19,4 +20,4 @@ def fixtures_dir() -> Path:
 @pytest.fixture
 def cfg(tmp_path: Path) -> Config:
     """Default config with all relative paths rooted in a temp directory."""
-    return load_config(root=tmp_path)
+    return load_config(root=tmp_path, overrides=PER_VOLUME)

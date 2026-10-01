@@ -39,8 +39,21 @@ split:                                # by time, never random
   val: 0.15
   test: 0.15
   holdout_dataset: alibaba            # whole dataset test-only (skipped when not downloaded)
-  holdout_traces: {msr: auto}         # MSR-only build: ~20% of MSR servers never seen in training
+  holdout_traces: {msr: [mix_c]}      # test-only devices ("auto" = holdout_fraction of them, seeded)
   holdout_fraction: 0.2
+
+# Shared devices: the volumes listed for a device are replayed together, at their recorded
+# times, on one simulated disk array (critiq/devices.py). A volume alone never competes with
+# anything, so prioritisation only means something on a shared device. Without this section
+# every parsed trace is its own device.
+devices:
+  sizing: {bin_s: 600, load_percentile: 95, target_utilisation: 0.9}   # assumed; sets disks per array
+  msr:
+    srv_proj: [CAM-02-SRV-lvm0, CAM-02-SRV-lvm1, CAM-02-SRV-lvm2, CAM-02-SRV-lvm3, CAM-02-SRV-lvm4]
+    srv_prn: [CAM-USP-01-lvm0, CAM-USP-01-lvm1]
+    mix_a: [CAM-02-SRV-lvm0, CAM-USP-01-lvm1, CAMRESISAA02-lvm0]
+    mix_b: [CAM-02-SRV-lvm1, CAM-02-SRV-lvm4, CAM-USP-01-lvm0, CAMRESISAA02-lvm0]
+    mix_c: [CAM-02-SRV-lvm2, CAM-02-SRV-lvm3, CAM-USP-01-lvm0, CAM-USP-01-lvm1, CAMRESISAA02-lvm0]
 
 stabilizer: {consecutive_wins: 2, instant_switch_confidence: 0.8}
 
@@ -65,7 +78,8 @@ sim:
   ssd: {base_us_read: 80, base_us_write: 30, bandwidth_mb_s: 500, channels: 4}
   starvation_promote_ms: 500
   # Scheduler parameters (spec Section 11; values not given by the spec are marked "assumed").
-  mq_deadline: {read_expire_ms: 500, write_expire_ms: 5000, writes_starved: 2, fifo_batch: 16}
+  # prio_aging_expire_ms: Linux default 10 s; a lower priority class waiting that long is served first
+  mq_deadline: {read_expire_ms: 500, write_expire_ms: 5000, writes_starved: 2, fifo_batch: 16, prio_aging_expire_ms: 10000}
   kyber:
     read_target_ms: 2
     write_target_ms: 10

@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from critiq.config import DEFAULT_CONFIG_PATH, ConfigError, config_hash, load_config
+from tests.helpers import PER_VOLUME
 
 
 def test_default_config_loads(cfg) -> None:
@@ -19,7 +20,7 @@ def test_default_config_loads(cfg) -> None:
 
 
 def test_hash_is_stable_and_order_independent(cfg) -> None:
-    assert cfg.hash() == load_config().hash()
+    assert cfg.hash() == load_config(overrides=PER_VOLUME).hash()
     d = cfg.to_dict()
     reordered = dict(reversed(list(d.items())))
     assert config_hash(reordered) == cfg.hash()

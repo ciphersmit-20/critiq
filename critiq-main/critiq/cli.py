@@ -135,6 +135,23 @@ def cmd_parse(cfg: Config, args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_devices(cfg: Config, args: argparse.Namespace) -> int:
+    """Build the shared devices listed under ``devices`` in the config."""
+    from critiq.devices import build_devices, device_specs
+
+    n = 0
+    for ds in DATASETS:
+        if not device_specs(cfg, ds):
+            continue
+        for m in build_devices(cfg, ds, force=args.force):
+            n += 1
+            print(f"{ds}/{m['trace_name']}: {m['n_actors']} actors, {m['rows_valid']:,} requests, "
+                  f"{m['spindles']} disk(s), volumes {', '.join(m['volumes'])}")
+    if not n:
+        print("no devices configured (config section `devices`); every parsed trace is its own device")
+    return 0
+
+
 def cmd_calibrate(cfg: Config, args: argparse.Namespace) -> int:
     """Fit and validate the HDD model on MSR hosts (Phase 2)."""
     from critiq.reporting import to_markdown
@@ -358,6 +375,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     pp.add_argument("--max-devices", type=int, default=None, help="alibaba: keep first N devices")
     pp.add_argument("--time-window", default=None, help="alibaba: START:END seconds from trace start")
     pp.set_defaults(func=cmd_parse)
+
+    dv = sub.add_parser("devices", help="build shared devices (several volumes on one disk array)")
+    dv.add_argument("--force", action="store_true", help="rebuild devices that already exist")
+    dv.set_defaults(func=cmd_devices)
 
     cp = sub.add_parser("calibrate", help="fit + validate the HDD model on MSR hosts")
     cp.add_argument("--traces", nargs="+", default=None)

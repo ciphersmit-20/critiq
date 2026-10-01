@@ -148,13 +148,13 @@ def calibrate_host(
 
 def calibrate_msr(cfg: Config, traces: list[str] | None = None, max_requests: int | None = None) -> pd.DataFrame:
     """Calibrate every MSR host; writes tables, per-host params and scatter samples."""
-    names = traces or list_traces(cfg, "msr")
+    names = traces or list_traces(cfg, "msr", volumes=True)  # recorded response times are per volume
     if not names:
         raise FileNotFoundError("no parsed MSR traces; run `critiq parse --dataset msr` first")
     results: list[CalibrationResult] = []
     scatters: list[pd.DataFrame] = []
     for name in names:
-        tr = load_trace(cfg, "msr", name)
+        tr = load_trace(cfg, "msr", name, volumes=True)
         for aid, grp in tr.events.groupby("actor_id", sort=True):
             host = str(tr.actor_map.loc[tr.actor_map["actor_id"] == aid, "actor_key"].iloc[0])
             res, sc = calibrate_host(grp, name, host, cfg, max_requests)

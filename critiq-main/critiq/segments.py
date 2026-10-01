@@ -30,6 +30,7 @@ def _seed_for(seed: int, *parts: str) -> int:
 def _rebuild(events: pd.DataFrame, dataset: str, name: str, meta: dict, t0_us: int) -> Trace:
     ev = events.sort_values("ts_us", kind="stable").reset_index(drop=True).copy()
     ev["ts_us"] = ev["ts_us"] - t0_us
+    ev["actor_key"] = ev["actor_key"].astype(str)
     keys = pd.unique(ev["actor_key"])
     remap = {k: i for i, k in enumerate(keys)}
     ev["actor_id"] = ev["actor_key"].map(remap).astype(np.int32)
@@ -92,7 +93,10 @@ def splice(base: Trace, extra: Trace, at_s: float, suffix: str = "+shift") -> Tr
 
 
 def merge(traces: list[Trace], name: str) -> Trace:
-    """All requests of ``traces`` on one device; each trace starts at 0; offsets separated by trace."""
+    """All requests of ``traces`` on one device; each trace starts at 0; offsets separated by trace.
+
+    The merged device gets the disks of all its parts (``spindles`` add up).
+    """
     parts, span = [], 0
     for tr in traces:
         ev = tr.events.copy()
@@ -102,5 +106,5 @@ def merge(traces: list[Trace], name: str) -> Trace:
         if len(ev):
             span = int((ev["offset_bytes"] + ev["size_bytes"]).max()) + 1
         parts.append(ev)
-    meta = {"timestamp_epoch": "unknown", "base_ts_us_abs": 0}
+    meta = {"timestamp_epoch": "unknown", "base_ts_us_abs": 0, "spindles": sum(tr.spindles for tr in traces)}
     return _rebuild(pd.concat(parts, ignore_index=True), traces[0].dataset, name, meta, 0)

@@ -17,9 +17,9 @@ from critiq.sim.schedulers import make_scheduler
 logger = logging.getLogger(__name__)
 
 
-def build_device(cfg: Config, span_bytes: int) -> DeviceModel:
+def build_device(cfg: Config, span_bytes: int, spindles: int = 1) -> DeviceModel:
     """Device from config; HDD parameters replaced by MSR calibration when enabled and present."""
-    dev = make_device(cfg.sim, span_bytes=span_bytes)
+    dev = make_device(cfg.sim, span_bytes=span_bytes, spindles=spindles)
     if cfg.sim.device_profile == "hdd" and cfg.sim.get("use_calibration", False):
         fitted = load_calibrated_hdd(cfg)
         if fitted:
@@ -30,11 +30,12 @@ def build_device(cfg: Config, span_bytes: int) -> DeviceModel:
 
 
 def build_engine(
-    cfg: Config, req: RequestArrays, scheduler: str, n_actors: int, span_bytes: int | None = None
+    cfg: Config, req: RequestArrays, scheduler: str, n_actors: int, span_bytes: int | None = None,
+    spindles: int = 1,
 ) -> Engine:
-    """Engine for ``req`` with the named scheduler and the configured device."""
+    """Engine for ``req`` with the named scheduler and the configured device (``spindles`` disks)."""
     span = span_bytes if span_bytes is not None else (int((req.offset + req.size).max()) if len(req) else 1)
-    return Engine(req, build_device(cfg, span), make_scheduler(scheduler, cfg.sim), n_actors=n_actors)
+    return Engine(req, build_device(cfg, span, spindles), make_scheduler(scheduler, cfg.sim), n_actors=n_actors)
 
 
 def percentile_summary(lat_us: np.ndarray, percentiles: list[int] | tuple[int, ...]) -> dict[str, float]:

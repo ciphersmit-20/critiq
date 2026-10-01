@@ -42,14 +42,32 @@ class Trace:
     def duration_us(self) -> int:
         return int(self.meta.get("duration_s", 0) * 1e6)
 
+    @property
+    def spindles(self) -> int:
+        """Disks in the simulated array this trace runs on (1 unless a shared device set it)."""
+        return int(self.meta.get("spindles", 1))
 
-def processed_dir(cfg: Config, dataset: str) -> Path:
+
+def devices_enabled(cfg: Config, dataset: str) -> bool:
+    """``devices.<dataset>`` lists shared devices: several parsed volumes replayed on one disk array."""
+    return bool((cfg.get("devices") or {}).get(dataset))
+
+
+def processed_dir(cfg: Config, dataset: str, volumes: bool = False) -> Path:
+    """Where traces live: the parsed volumes, or the shared devices built from them.
+
+    Everything after parsing and calibration works on shared devices when
+    ``devices.<dataset>`` is configured (see :mod:`critiq.devices`); ``volumes=True``
+    always gives the per-file parser output.
+    """
+    if not volumes and devices_enabled(cfg, dataset):
+        return cfg.resolve_path("processed").parent / "devices" / dataset
     return cfg.resolve_path("processed") / dataset
 
 
-def list_traces(cfg: Config, dataset: str) -> list[str]:
-    """Names of parsed traces for ``dataset``."""
-    d = processed_dir(cfg, dataset)
+def list_traces(cfg: Config, dataset: str, volumes: bool = False) -> list[str]:
+    """Names of the traces of ``dataset`` (shared devices if configured, else parsed volumes)."""
+    d = processed_dir(cfg, dataset, volumes)
     return sorted(p.stem for p in d.glob("*.parquet")) if d.is_dir() else []
 
 
@@ -60,9 +78,14 @@ def load_trace(
     t0_us: int | None = None,
     t1_us: int | None = None,
     columns: list[str] | None = None,
+    volumes: bool = False,
 ) -> Trace:
-    """Load ``[t0_us, t1_us)`` of a parsed trace (bounded memory via Parquet filters)."""
-    d = processed_dir(cfg, dataset)
+    """Load ``[t0_us, t1_us)`` of a trace (bounded memory via Parquet filters).
+
+    Text columns come back as pandas categoricals: a week-long trace has tens of
+    millions of rows and one Python string per row would not fit in memory.
+    """
+    d = processed_dir(cfg, dataset, volumes)
     path = d / f"{name}.parquet"
     if not path.is_file():
         raise TraceNotFound(f"{path} not found; run `critiq parse --dataset {dataset}` first")
@@ -74,10 +97,8 @@ def load_trace(
         f2 = pads.field("ts_us") < t1_us
         filt = f2 if filt is None else (filt & f2)
     table = ds.to_table(filter=filt, columns=columns)
-    events = table.to_pandas()
-    for c in ("dataset", "trace_name"):
-        if c in events:
-            events[c] = events[c].astype(str)
+    text = [c for c in ("actor_key", "proc_name", "dataset", "trace_name") if c in table.column_names]
+    events = table.to_pandas(categories=text)
     meta = json.loads((d / f"{name}_meta.json").read_text(encoding="utf-8"))
     amap = pd.read_csv(d / f"{name}_actor_map.csv", keep_default_na=False)
     return Trace(dataset, name, events.reset_index(drop=True), amap, meta)

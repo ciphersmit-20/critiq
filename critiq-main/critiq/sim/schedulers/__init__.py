@@ -23,7 +23,8 @@ def make_scheduler(name: str, sim_cfg: Any) -> Scheduler:
     if name == "mq_deadline":
         c = sim_cfg["mq_deadline"]
         return MQDeadlineScheduler(
-            float(c["read_expire_ms"]), float(c["write_expire_ms"]), int(c["writes_starved"]), int(c["fifo_batch"])
+            float(c["read_expire_ms"]), float(c["write_expire_ms"]), int(c["writes_starved"]), int(c["fifo_batch"]),
+            float(c.get("prio_aging_expire_ms", 10000)),
         )
     if name == "kyber":
         c = sim_cfg["kyber"]

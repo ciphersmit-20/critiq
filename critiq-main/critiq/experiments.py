@@ -20,7 +20,7 @@ import yaml
 from joblib import Parallel, delayed
 
 from critiq.api_consistency import compare_clients
-from critiq.config import Config, load_config
+from critiq.config import Config
 from critiq.inference.client import make_client
 from critiq.pipeline import reference_class_tags, run_critiq
 from critiq.reporting import write_json, write_table
@@ -141,10 +141,9 @@ def build_trace(cfg: Config, job: Job, client: Any) -> tuple[Trace | None, str]:
     raise ValueError(f"unknown test kind {job.kind!r}")
 
 
-def run_job(cfg_path: str | None, cfg_root: str, job: Job, arms: list[dict[str, Any]], mode: str | None,
+def run_job(cfg: Config, job: Job, arms: list[dict[str, Any]], mode: str | None,
             force: bool) -> list[str]:
     """Run every arm on one job's segment (worker process entry point)."""
-    cfg = load_config(cfg_path, root=cfg_root)
     clients: dict[str, Any] = {}
 
     def client_for(ablation: str | None) -> Any:
@@ -229,8 +228,7 @@ def run_experiment(cfg: Config, name: str, mode: str | None = None, n_jobs: int 
     if not jobs:
         logger.warning("%s: nothing to run (no parsed traces for its datasets?)", name)
         return {"experiment": name, "jobs": 0, "runs": 0}
-    cfg_path = str(cfg.source) if cfg.source else None
-    calls = [delayed(run_job)(cfg_path, str(cfg.root), j, spec["arms"], mode, force) for j in jobs]
+    calls = [delayed(run_job)(cfg, j, spec["arms"], mode, force) for j in jobs]
     results = Parallel(n_jobs=n_jobs)(calls) if n_jobs != 1 else [c[0](*c[1], **c[2]) for c in calls]
     runs = [r for rs in results for r in rs]
     logger.info("%s: %d jobs, %d runs", name, len(jobs), len(runs))

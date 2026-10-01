@@ -23,13 +23,13 @@ from critiq.labeling.fiu_process_map import (
 from critiq.labeling.priority_labels import label_report
 from critiq.labeling.stage2 import prepare_stage2
 from critiq.tier1_observer.observer import write_actor_features
-from tests.helpers import make_models, make_processed_trace
+from tests.helpers import make_models, make_processed_trace, per_volume
 
 
 @pytest.fixture
 def small_cfg(tmp_path):
-    return load_config(root=tmp_path, overrides={"cost": {"label_pairs": 12, "horizon_cycles": 2},
-                                                  "labeling": {"label_source": "fiu_process_map"}})
+    return load_config(root=tmp_path, overrides=per_volume({"cost": {"label_pairs": 12, "horizon_cycles": 2},
+                                                             "labeling": {"label_source": "fiu_process_map"}}))
 
 
 def _prepare(cfg, tmp_path) -> None:
@@ -93,7 +93,8 @@ def test_fiu_map_workflow_and_stage1(small_cfg, tmp_path) -> None:
 
 
 def test_placeholder_repo_and_missing_token_rejected(tmp_path, monkeypatch) -> None:
-    cfg = load_config(root=tmp_path, overrides={"huggingface": {"dataset_repo": "<hf-username>/critiq-v2-data"}})
+    cfg = load_config(root=tmp_path, overrides=per_volume(
+        {"huggingface": {"dataset_repo": "<hf-username>/critiq-v2-data"}}))
     with pytest.raises(HubConfigError, match="username"):
         repo_id(cfg, "dataset_repo")
     from critiq.hub.push_data import hf_token
@@ -149,7 +150,7 @@ def test_stage2_pipeline_with_tiny_models(small_cfg, tmp_path) -> None:
 
 
 def test_stage1_with_msr_behavior_rule_labels(tmp_path) -> None:
-    cfg = load_config(root=tmp_path, overrides={"labeling": {"label_source": "msr_behavior_rules"}})
+    cfg = load_config(root=tmp_path, overrides=per_volume({"labeling": {"label_source": "msr_behavior_rules"}}))
     for i in range(4):
         make_processed_trace(cfg, "msr", f"m{i}", n=3000, duration_s=20.0, seed=40 + i)
     write_actor_features(cfg, "msr")

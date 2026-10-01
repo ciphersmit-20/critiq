@@ -113,3 +113,17 @@ def write_raw_msr(path: Path, host: str, disk: int, pattern: str, duration_s: fl
         for t, o, s, op, r in zip(ts, off, size, ops, resp, strict=True):
             fh.write(f"{t},{host},{disk},{op},{o},{s},{int(r)}\n")
     return path
+
+
+# The default config describes the real MSR run (shared devices, a named hold-out device).
+# Tests build small synthetic traces instead, so they switch back to "every trace is its own
+# device" unless they test shared devices on purpose.
+PER_VOLUME: dict = {"devices": None, "split": {"holdout_traces": {"msr": "auto"}}}
+
+
+def per_volume(overrides: dict | None = None) -> dict:
+    """``PER_VOLUME`` merged with a test's own config overrides."""
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in PER_VOLUME.items()}
+    for k, v in (overrides or {}).items():
+        out[k] = {**out[k], **v} if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
