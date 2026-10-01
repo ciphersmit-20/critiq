@@ -41,7 +41,7 @@ Done:
 * Go/no-go on 24 ten-minute segments (rule-copy RF, static class→priority map): in this
   simulator plain mq-deadline beats noop/kyber/BFQ by a wide margin (it sorts by disk position),
   so **CritiQ must drive mq-deadline, not BFQ**. Static priorities on mq-deadline lowered
-  latency-critical P99 in 19 of 24 segments (typically 3–40% in busy ones; worst case +6%),
+  latency-critical P99 in 18 of 24 segments (3 unchanged, 3 worse by 3–6%; median −4%, up to −41%),
   paid for by maintenance/system I/O.
 
 Still to do: make mq-deadline the CritiQ scheduler everywhere (priority labels, experiments,
