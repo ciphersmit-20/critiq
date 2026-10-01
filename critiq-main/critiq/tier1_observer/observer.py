@@ -196,7 +196,15 @@ def extract_system_stats(
     n_cyc = _n_cycles(req, cyc, obs.window_s)
     if max_cycles:
         n_cyc = min(n_cyc, max_cycles)
-    by_cycle = {int(c): g for c, g in stabilized.groupby("cycle_idx", sort=True)}
+    # rows of ``stabilized`` per cycle as array slices (a dict of per-cycle frames would cost GBs)
+    st = stabilized.sort_values("cycle_idx", kind="stable")
+    s_cycle = st["cycle_idx"].to_numpy(np.int64)
+    s_actor = st["actor_id"].to_numpy(np.int64)
+    s_class = st["stab_class"].to_numpy(np.int64)
+    starts = np.r_[0, np.flatnonzero(np.diff(s_cycle)) + 1] if len(s_cycle) else np.empty(0, np.int64)
+    ends = np.r_[starts[1:], len(s_cycle)] if len(s_cycle) else np.empty(0, np.int64)
+    span = {int(s_cycle[lo]): (int(lo), int(hi)) for lo, hi in zip(starts, ends, strict=True)}
+    del st
     rows_c, rows_s, rows_seen, rows_full = [], [], [], []
     largest = max(obs.windows)
     c = 0
@@ -210,10 +218,9 @@ def extract_system_stats(
             rows_seen.append(eng.i)
             rows_full.append(window_full(eng.i, obs.floor, largest))
         prev_i = eng.i
-        g = by_cycle.get(c)
-        if g is not None:
-            for a, k in zip(g["actor_id"].to_numpy(), g["stab_class"].to_numpy(), strict=True):
-                eng.set_class(int(a), int(k))
+        lo_c, hi_c = span.get(c, (0, 0))
+        for j in range(lo_c, hi_c):
+            eng.set_class(int(s_actor[j]), int(s_class[j]))
         c = _next_cycle(obs, c, cyc)  # skipped cycles contain no arrivals
     eng.run()
     cols = list(SYSTEM_STATS)
