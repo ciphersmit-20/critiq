@@ -1,7 +1,7 @@
 """Pass/fail per robustness test against ``eval.safety_tolerance``.
 
 For every robustness segment: pass if CritiQ's P99 (latency-critical class, or all
-requests when absent) ≤ BFQ's P99 × (1 + tolerance). A test passes only if every
+requests when absent) ≤ plain mq-deadline's P99 × (1 + tolerance). A test passes only if every
 one of its segments passes. Extras:
 
 * homogeneous — also reports the BYPASS share (expected high) with a 1% tolerance;
@@ -57,7 +57,7 @@ def main() -> int:
             tol = float(tests.get(test, {}).get("tolerance", tol_default))
             c99, b99 = float(arms.at[CRITIQ_ARM, "p99_ms"]), float(arms.at[BASE_ARM, "p99_ms"])
             row = {"test": test, "segment": segment, "seed": seed, "class": arms.at[CRITIQ_ARM, "key_class"],
-                   "critiq_p99_ms": c99, "bfq_p99_ms": b99, "ratio": c99 / b99 if b99 > 0 else np.nan,
+                   "critiq_p99_ms": c99, "base_p99_ms": b99, "ratio": c99 / b99 if b99 > 0 else np.nan,
                    "tolerance": tol, "pass": bool(c99 <= b99 * (1 + tol)),
                    "bypass_share": float(arms.at[CRITIQ_ARM, "bypass_share"])}
             if test == "sudden_shift":
@@ -87,7 +87,7 @@ def main() -> int:
         if g.empty:
             rows.append({"test": name, "segments": 0, "passed": 0, "pass": None, "detail": "not run / no segments"})
             continue
-        detail = f"worst CritiQ/BFQ P99 ratio {g['ratio'].max():.3f}"
+        detail = f"worst CritiQ/mq-deadline P99 ratio {g['ratio'].max():.3f}"
         if name == "homogeneous":
             detail += f"; mean BYPASS share {g['bypass_share'].mean():.0%}"
         if name == "sudden_shift" and "recover_cycles" in g:
@@ -97,7 +97,7 @@ def main() -> int:
                      "detail": detail})
     out = tables_dir(cfg)
     write_table(pd.DataFrame(rows), out, "robustness",
-                title="Robustness tests (pass = never worse than BFQ + tolerance)")
+                title="Robustness tests (pass = never worse than mq-deadline + tolerance)")
     if not segs.empty:
         write_table(segs, out, "robustness_segments", title="Robustness per segment")
     log.info("robustness: %d tests", len(rows))

@@ -181,9 +181,9 @@ def test_extract_actor_and_system_tables(cfg) -> None:
     assert set(af["split"]) == {"train", "val", "test"}
     assert (af.groupby("cycle_idx")["actor_id"].nunique() <= 4).all()
     stab = af[["cycle_idx", "actor_id"]].assign(stab_class=af["actor_id"] % 5)
-    sf = extract_system_stats(cfg, tr, stab, rf_revision="abc123")
+    sf = extract_system_stats(cfg, tr, stab, clf_revision="abc123")
     assert list(sf.columns[4:64]) == list(SYSTEM_STATS)
-    assert (sf["rf_revision"] == "abc123").all()
+    assert (sf["clf_revision"] == "abc123").all()
     assert sf["aux_target"].notna().mean() > 0.8
     later = sf[sf["cycle_idx"] > af["cycle_idx"].min() + 10]
     assert later[[c for c in SYSTEM_STATS if "class_mix" in c]].to_numpy().sum() > 0

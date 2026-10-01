@@ -6,9 +6,6 @@ The Space folder is copied to a temp dir and ``critiq_models`` is copied into
 
 from __future__ import annotations
 
-import importlib
-import shutil
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -17,34 +14,10 @@ import pytest
 from critiq.inference.contract import ActorFeatures
 from critiq.inference.hub_local import HubLocalClient
 from critiq.inference.remote import RemoteClient
-from tests.helpers import make_models
 
 COLAB = Path(__file__).resolve().parents[2] / "critiq-colab"
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
-
-
-@pytest.fixture
-def space(tmp_path, monkeypatch):
-    if not (COLAB / "hf_space").is_dir():
-        pytest.skip("critiq-colab not present")
-    root = tmp_path / "space"
-    shutil.copytree(COLAB / "hf_space", root)
-    shutil.copytree(COLAB / "critiq_models", root / "app" / "critiq_models")
-    models = make_models(tmp_path / "models")
-    monkeypatch.setenv("MODEL_DIR", str(models))
-    monkeypatch.delenv("PRIVATE_SPACE", raising=False)
-    monkeypatch.delenv("API_TOKEN", raising=False)
-    monkeypatch.syspath_prepend(str(root))
-    for m in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
-        del sys.modules[m]
-    main = importlib.import_module("app.main")
-    from fastapi.testclient import TestClient
-
-    with TestClient(main.app) as client:
-        yield client, models
-    for m in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
-        del sys.modules[m]
 
 
 def _actors(n: int, seed: int = 0) -> list[ActorFeatures]:
@@ -56,7 +29,7 @@ def _actors(n: int, seed: int = 0) -> list[ActorFeatures]:
 def test_health_and_spec(space) -> None:
     client, _ = space
     h = client.get("/health").json()
-    assert h["status"] == "ok" and h["components"] == {"rf": True, "vae": True, "mlp": True}
+    assert h["status"] == "ok" and h["components"] == {"seq": False, "rf": True, "vae": True, "mlp": True}
     assert h["model_revision"] == "local:models"
     s = client.get("/v1/spec").json()
     assert len(s["actor_features"]) == 12 and len(s["system_stats"]) == 60 and len(s["policy_features"]) == 38
@@ -123,4 +96,4 @@ def test_pipeline_decisions_identical_remote_vs_hub_local_500_cycles(space, tmp_
     table, summary = compare_clients(tr, cfg, remote, local)
     assert summary["cycles"] >= 500
     assert summary["identical"], table[~table["all_match"]].head()
-    assert set(table["mode_remote"]) & {"FULL", "RF_ONLY"}
+    assert set(table["mode_remote"]) & {"FULL", "CLASS_ONLY"}

@@ -1,7 +1,7 @@
 """Execute the four Colab notebooks locally, in order, on synthetic data (dry run).
 
 This checks the notebooks run top-to-bottom and that the whole chain
-(stage-1 data → RF → stage-2 data → beta-VAE → MLP → Space folder) produces
+(stage-1 data → Trace Transformer + RF baseline → stage-2 data → beta-VAE → MLP → Space folder) produces
 artifacts ``critiq-main`` can load. Hyperparameters are shrunk for speed.
 Slow (~1–2 min); skip with ``-m "not slow"``.
 """
@@ -20,6 +20,7 @@ from critiq.config import load_config
 from critiq.hub.pull_models import pull_models
 from critiq.hub.push_data import push_data
 from critiq.inference.contract import ActorFeatures
+from critiq.inference.contract import feature_spec as fs
 from critiq.inference.hub_local import HubLocalClient
 from critiq.labeling.fiu_process_map import dump_candidates
 from critiq.labeling.stage2 import prepare_stage2
@@ -58,14 +59,22 @@ def test_notebooks_end_to_end(tmp_path, monkeypatch) -> None:
     out = tmp_path / "nb_out"
     common = {"dry_run": True, "project_dir": str(CRITIQ), "output_dir": str(out), "local_data_dir": str(stage1)}
 
-    run_nb("01_train_random_forest.ipynb", tmp_path, {**common, "n_estimators_grid": [10],
-                                                      "max_depth_grid": [4, 6], "n_jobs": 1}, monkeypatch)
+    run_nb("01_train_classifier.ipynb", tmp_path, {
+        **common, "d_model": 16, "n_heads": 2, "n_layers": 1, "d_ff": 32, "pretrain_epochs": 1,
+        "finetune_epochs": 2, "probe_epochs": 1, "n_jobs": 1,
+        "rf": {"n_estimators": 10, "max_depth": 4, "min_samples_leaf": 2, "max_features": "sqrt",
+               "class_weight": "balanced"}}, monkeypatch)
+    seq_metrics = json.loads((out / "seq" / "metrics.json").read_text())
+    assert "macro_f1" in seq_metrics and (out / "seq" / "model.safetensors").is_file()
+    assert set(seq_metrics["pretraining"]["val_next_request_accuracy"]) == {"op", "size", "jump", "gap"}
+    assert (out / "seq" / "figures" / "seq_confusion_matrix.pdf").is_file()
     rf_metrics = json.loads((out / "rf" / "metrics.json").read_text())
     assert "macro_f1" in rf_metrics and (out / "rf" / "model.skops").is_file()
     assert (out / "rf" / "figures" / "rf_confusion_matrix.pdf").is_file()
 
     snapshot = tmp_path / "snapshot"
-    shutil.copytree(out / "rf", snapshot / "rf")
+    for comp in ("seq", "rf"):
+        shutil.copytree(out / comp, snapshot / comp)
     pull_models(cfg, from_dir=snapshot)
     prepare_stage2(cfg, HubLocalClient(cfg), n_jobs=1)
     stage2 = Path(push_data(cfg, 2, dry_run=True)["folder"])
@@ -77,7 +86,7 @@ def test_notebooks_end_to_end(tmp_path, monkeypatch) -> None:
     run_nb("02_train_beta_vae.ipynb", tmp_path, {**common, "max_epochs": 4, "beta_warmup_epochs": 2,
                                                  "patience": 2, "tsne_sample": 60}, monkeypatch)
     vae_metrics = json.loads((out / "vae" / "metrics.json").read_text())
-    assert vae_metrics["rf_revision"] == "local:snapshot" and len(vae_metrics["kl_per_dim"]) == 32
+    assert vae_metrics["clf_revision"] == "local:snapshot" and len(vae_metrics["kl_per_dim"]) == 32
     assert (out / "vae_plain" / "kmeans.json").is_file()
     for sub in ("vae", "vae_plain"):
         shutil.copytree(out / sub, snapshot / sub)
@@ -92,6 +101,8 @@ def test_notebooks_end_to_end(tmp_path, monkeypatch) -> None:
 
     # the notebook-trained artifacts load and answer through critiq-main
     client = HubLocalClient(model_dir=snapshot, revision="local:snapshot")
-    assert client.components == {"rf": True, "vae": True, "mlp": True}
-    res = client.infer_cycle(0, np.zeros(60), [ActorFeatures(1, np.ones(12))])
+    assert client.components == {"seq": True, "rf": True, "vae": True, "mlp": True} and client.needs_tokens
+    tokens = np.tile(np.asarray(fs.TOKEN_PAD), (fs.SEQ_LEN, 1))
+    tokens[-8:] = 1
+    res = client.infer_cycle(0, np.zeros(60), [ActorFeatures(1, np.ones(12), tokens)])
     assert res.actors[0].priority in (0, 1, 2, 3) and res.fingerprint is not None

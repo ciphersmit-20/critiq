@@ -33,7 +33,7 @@ def aggregate(df: pd.DataFrame, resamples: int, seed: int, percentiles: list[int
     if out.empty:
         return out
     base = out[out["arm"] == BASE_ARM].set_index("class")["p99_mean_ms"]
-    out["p99_vs_bfq_pct"] = [100 * (r.p99_mean_ms / base[r["class"]] - 1) if r["class"] in base.index else np.nan
+    out["p99_vs_base_pct"] = [100 * (r.p99_mean_ms / base[r["class"]] - 1) if r["class"] in base.index else np.nan
                              for _, r in out.iterrows()]
     order = {"latency_critical": 0, "interactive": 1, "throughput": 2, "maintenance": 3, "system": 4,
              "unclassified": 5, "all": 6}

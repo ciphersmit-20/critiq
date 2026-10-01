@@ -1,7 +1,7 @@
 """Model execution shared by the HF Space API and ``hub_local`` inference.
 
 :class:`ModelBundle` loads whatever components exist in a model-repo snapshot
-(``rf/``, ``vae/`` or ``vae_plain/``, ``mlp/``) and answers the same questions
+(``seq/``, ``rf/``, ``vae/`` or ``vae_plain/``, ``mlp/``) and answers the same questions
 the API does, returning plain JSON-serialisable dicts. Because the Space and
 the local client both call this code with the same weights, their decisions
 are identical (checked by the ``api_consistency`` experiment).
@@ -20,9 +20,12 @@ from .feature_spec import (
     FINGERPRINT_DIM,
     N_CLASSES,
     POLICY_FEATURES,
+    SEQ_LEN,
     SPEC_VERSION,
     SYSTEM_STATS,
+    TOKEN_FIELDS,
     policy_input,
+    token_spec,
 )
 from .io import load_json, load_kmeans, load_rf, load_scaler, load_torch, mahalanobis_to_clusters
 
@@ -32,14 +35,29 @@ class MissingComponent(RuntimeError):
 
 
 class ModelBundle:
-    """Loaded RF / beta-VAE / policy MLP plus their scalers, clusters and thresholds."""
+    """Loaded classifier(s), beta-VAE and policy MLP plus their scalers, clusters and thresholds.
 
-    def __init__(self, root: str | Path, revision: str = "unknown", vae_subdir: str = "vae") -> None:
+    The Tier-2 classifier is the Trace Transformer (``seq/``) when present,
+    otherwise the Random Forest (``rf/``). ``classifier="rf"`` forces the Random
+    Forest (the baseline-classifier ablation); ``"seq"`` insists on the Transformer.
+    """
+
+    BATCH = 4096
+
+    def __init__(self, root: str | Path, revision: str = "unknown", vae_subdir: str = "vae",
+                 classifier: str = "auto") -> None:
         self.root = Path(root)
         self.revision = revision
         self.vae_subdir = vae_subdir
-        self.rf = self.vae = self.mlp = None
+        self.rf = self.seq = self.vae = self.mlp = None
         self.rf_col: np.ndarray | None = None
+        if (self.root / "seq" / "model.safetensors").is_file():
+            import torch
+
+            self.torch = torch
+            self.seq, self.seq_config = load_torch("seq", self.root / "seq")
+            if self.seq_config.get("tokens", token_spec()) != token_spec():
+                raise ValueError("seq/config.json token definition does not match feature_spec")
         if (self.root / "rf" / "model.skops").is_file():
             self.rf, self.rf_config = load_rf(self.root / "rf")
             feats = self.rf_config.get("feature_order", list(ACTOR_FEATURES))
@@ -60,11 +78,25 @@ class ModelBundle:
 
             self.torch = torch
             self.mlp, self.mlp_config = load_torch("mlp", self.root / "mlp")
+        if classifier not in ("auto", "seq", "rf"):
+            raise ValueError(f"classifier must be auto|seq|rf, got {classifier!r}")
+        self.classifier = classifier if classifier != "auto" else ("seq" if self.seq is not None else "rf")
 
     # ------------------------------------------------------------- info
     @property
     def components(self) -> dict[str, bool]:
-        return {"rf": self.rf is not None, "vae": self.vae is not None, "mlp": self.mlp is not None}
+        return {"seq": self.seq is not None, "rf": self.rf is not None, "vae": self.vae is not None,
+                "mlp": self.mlp is not None}
+
+    @property
+    def has_classifier(self) -> bool:
+        """The selected Tier-2 classifier is loaded."""
+        return (self.seq if self.classifier == "seq" else self.rf) is not None
+
+    @property
+    def needs_tokens(self) -> bool:
+        """The selected classifier reads request tokens (not the 12 features)."""
+        return self.classifier == "seq"
 
     def spec(self) -> dict[str, Any]:
         return {
@@ -77,11 +109,28 @@ class ModelBundle:
             "ood_thresholds": dict(getattr(self, "thresholds", {})),
             "components": self.components,
             "vae_variant": self.vae_subdir,
+            "classifier": self.classifier,
+            "tokens": token_spec(),
         }
 
-    # -------------------------------------------------------------- RF
-    def classify_proba(self, features: np.ndarray) -> np.ndarray:
-        """(n, 12) features → (n, 5) class probabilities (absent classes get 0)."""
+    # ------------------------------------------------------ classifier
+    def classify_proba(self, features: np.ndarray, tokens: np.ndarray | None = None) -> np.ndarray:
+        """Class probabilities ``(n, 5)`` from the selected classifier.
+
+        The Trace Transformer reads ``tokens`` ``(n, SEQ_LEN, 4)``; the Random
+        Forest reads ``features`` ``(n, 12)`` (classes it never saw get 0).
+        """
+        if self.classifier == "seq":
+            if self.seq is None:
+                raise MissingComponent("seq")
+            if tokens is None:
+                raise ValueError("the sequence classifier needs request tokens for every actor")
+            t = np.asarray(tokens).reshape(-1, SEQ_LEN, len(TOKEN_FIELDS))
+            out = np.zeros((len(t), N_CLASSES))
+            for lo in range(0, len(t), self.BATCH):
+                batch = self.torch.as_tensor(t[lo:lo + self.BATCH].astype(np.int64))
+                out[lo:lo + self.BATCH] = self.seq.predict_proba(batch).numpy()
+            return out
         if self.rf is None:
             raise MissingComponent("rf")
         x = np.asarray(features, dtype=np.float64).reshape(-1, len(ACTOR_FEATURES))
@@ -103,7 +152,27 @@ class ModelBundle:
     def classify(self, actors: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ids = [int(a["actor_id"]) for a in actors]
         feats = np.asarray([a["features"] for a in actors], dtype=np.float64).reshape(-1, len(ACTOR_FEATURES))
-        return self.class_outputs(ids, self.classify_proba(feats))
+        tokens = None
+        if self.needs_tokens:
+            if any(a.get("tokens") is None for a in actors):
+                raise ValueError("the sequence classifier needs `tokens` for every actor")
+            tokens = np.asarray([self.pad_tokens(a["tokens"]) for a in actors], dtype=np.int64)
+        return self.class_outputs(ids, self.classify_proba(feats, tokens))
+
+    @staticmethod
+    def pad_tokens(rows: Any) -> np.ndarray:
+        """Left-pad one actor's token rows to ``(SEQ_LEN, 4)``; rejects malformed input."""
+        from .feature_spec import TOKEN_PAD, TOKEN_VOCAB
+
+        t = np.asarray(rows, dtype=np.int64).reshape(-1, len(TOKEN_FIELDS))
+        if len(t) > SEQ_LEN:
+            raise ValueError(f"at most {SEQ_LEN} token rows per actor, got {len(t)}")
+        if len(t) and ((t < 0).any() or (t > np.asarray(TOKEN_VOCAB)).any()):
+            raise ValueError("token id outside the vocabulary")
+        out = np.tile(np.asarray(TOKEN_PAD, dtype=np.int64), (SEQ_LEN, 1))
+        if len(t):
+            out[SEQ_LEN - len(t):] = t
+        return out
 
     # ------------------------------------------------------------- VAE
     def fingerprint(self, system_stats: Any) -> dict[str, Any]:
@@ -149,9 +218,9 @@ class ModelBundle:
     ) -> dict[str, Any]:
         """Classify every actor; fingerprint the system; MLP priority for every actor.
 
-        The policy uses each actor's *raw* RF class and confidence from this
+        The policy uses each actor's *raw* class and confidence from this
         cycle (the same inputs the priority labels were built with). Mode
-        decisions (FULL / RF-ONLY / BYPASS) are never made here.
+        decisions (FULL / CLASS-ONLY / BYPASS) are never made here.
         """
         cls = self.classify(actors) if actors else []
         fp = None

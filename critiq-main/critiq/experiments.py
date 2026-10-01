@@ -148,9 +148,10 @@ def run_job(cfg: Config, job: Job, arms: list[dict[str, Any]], mode: str | None,
 
     def client_for(ablation: str | None) -> Any:
         variant = "vae_plain" if ablation == "plain_ae" else "vae"
-        if variant not in clients:
-            clients[variant] = make_client(cfg, mode, vae_variant=variant)
-        return clients[variant]
+        classifier = "rf" if ablation == "rf_classifier" else "auto"
+        if (variant, classifier) not in clients:
+            clients[(variant, classifier)] = make_client(cfg, mode, vae_variant=variant, classifier=classifier)
+        return clients[(variant, classifier)]
 
     trace, why = build_trace(cfg, job, client_for(None))
     if trace is None or not len(trace.events):

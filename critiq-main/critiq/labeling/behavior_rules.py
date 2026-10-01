@@ -77,22 +77,22 @@ def explain(row: pd.Series | dict[str, float], rules: Any) -> tuple[int, str]:
     return int(cls[0]), (f"rule '{name[0]}': " if name[0] else "no rule matched: ") + desc
 
 
-def host_sanity_report(actor_df: pd.DataFrame, rules: Any, rf_class: np.ndarray | None = None) -> pd.DataFrame:
+def host_sanity_report(actor_df: pd.DataFrame, rules: Any, clf_class: np.ndarray | None = None) -> pd.DataFrame:
     """Per-host share of cycles in each rule class (and RF agreement if predictions are given)."""
     cls, _ = apply_rules(actor_df, rules)
     df = actor_df[["trace_name", "actor_key"]].copy()
     df["rule_class"] = cls
-    if rf_class is not None:
-        df["rf_class"] = rf_class
+    if clf_class is not None:
+        df["clf_class"] = clf_class
     rows = []
     for (trace, key), g in df.groupby(["trace_name", "actor_key"], sort=True):
         row: dict[str, Any] = {"trace": trace, "host": key, "cycles": len(g)}
         for i, name in enumerate(CLASSES):
             row[f"rule_{name}"] = float((g["rule_class"] == i).mean())
         row["rule_none"] = float((g["rule_class"] == -1).mean())
-        if rf_class is not None:
+        if clf_class is not None:
             labelled = g["rule_class"] >= 0
-            row["rf_agreement"] = float((g.loc[labelled, "rf_class"] == g.loc[labelled, "rule_class"]).mean()) \
+            row["rf_agreement"] = float((g.loc[labelled, "clf_class"] == g.loc[labelled, "rule_class"]).mean()) \
                 if labelled.any() else float("nan")
         rows.append(row)
     return pd.DataFrame(rows)

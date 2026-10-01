@@ -1,6 +1,10 @@
 """Model architectures shared by training (Colab), serving (HF Space) and
 ``hub_local`` inference in ``critiq-main``. No training loops live here.
 
+* :class:`TraceTransformer` — a small GPT-style (causal) Transformer over an actor's
+  recent requests. Each request is four categorical tokens whose embeddings are
+  summed. Trained generatively to predict the next request, then a head on the
+  last position gives the actor's class.
 * :class:`BetaVAE` — encoder 60→128→64→(μ32, logvar32), decoder 32→64→128→60,
   auxiliary head 32→32→1 predicting log1p(next-cycle P99 latency). ReLU.
 * :class:`PolicyMLP` — 38→64→32→4 (priority logits; softmax gives probabilities).
@@ -16,7 +20,15 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .feature_spec import FINGERPRINT_DIM, N_PRIORITIES, POLICY_FEATURES, SYSTEM_STATS
+from .feature_spec import (
+    FINGERPRINT_DIM,
+    N_CLASSES,
+    N_PRIORITIES,
+    POLICY_FEATURES,
+    SEQ_LEN,
+    SYSTEM_STATS,
+    TOKEN_VOCAB,
+)
 
 VAE_INPUT_DIM = len(SYSTEM_STATS)
 POLICY_INPUT_DIM = len(POLICY_FEATURES)
@@ -30,6 +42,71 @@ def seed_everything(seed: int) -> None:
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     torch.use_deterministic_algorithms(True, warn_only=True)
+
+
+class TraceTransformer(nn.Module):
+    """Causal Transformer over request tokens: next-request prediction + actor class.
+
+    Input ``tokens``: integer tensor ``(batch, seq_len, 4)``, left-padded with the
+    pad id of each field. Padding is an ordinary token (it tells the model the
+    window held fewer requests), so no padding mask is needed.
+    """
+
+    def __init__(self, seq_len: int = SEQ_LEN, d_model: int = 64, n_heads: int = 4, n_layers: int = 2,
+                 d_ff: int = 128, dropout: float = 0.1, vocab: tuple[int, ...] = TOKEN_VOCAB,
+                 n_classes: int = N_CLASSES) -> None:
+        super().__init__()
+        self.seq_len = seq_len
+        self.vocab = tuple(int(v) for v in vocab)
+        self.field_emb = nn.ModuleList([nn.Embedding(v + 1, d_model) for v in self.vocab])
+        self.pos_emb = nn.Embedding(seq_len, d_model)
+        layer = nn.TransformerEncoderLayer(d_model, n_heads, d_ff, dropout, batch_first=True, norm_first=True)
+        self.encoder = nn.TransformerEncoder(layer, n_layers, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(d_model)
+        self.next_heads = nn.ModuleList([nn.Linear(d_model, v) for v in self.vocab])
+        self.cls_head = nn.Linear(d_model, n_classes)
+        self.register_buffer("causal", torch.triu(torch.ones(seq_len, seq_len, dtype=torch.bool), diagonal=1),
+                             persistent=False)
+
+    def hidden(self, tokens: torch.Tensor) -> torch.Tensor:
+        """Hidden state per position, ``(batch, seq_len, d_model)``."""
+        tokens = tokens.long()
+        x = self.pos_emb.weight[: tokens.shape[1]].unsqueeze(0)
+        for i, emb in enumerate(self.field_emb):
+            x = x + emb(tokens[..., i])
+        length = tokens.shape[1]
+        return self.norm(self.encoder(x, mask=self.causal[:length, :length]))
+
+    def next_logits(self, h: torch.Tensor) -> list[torch.Tensor]:
+        """Per field, logits for the request that follows each position."""
+        return [head(h) for head in self.next_heads]
+
+    def class_logits(self, h: torch.Tensor) -> torch.Tensor:
+        """Class logits from the last position (the most recent request)."""
+        return self.cls_head(h[:, -1])
+
+    def forward(self, tokens: torch.Tensor) -> tuple[list[torch.Tensor], torch.Tensor]:
+        h = self.hidden(tokens)
+        return self.next_logits(h), self.class_logits(h)
+
+    @torch.no_grad()
+    def predict_proba(self, tokens: torch.Tensor) -> torch.Tensor:
+        return torch.softmax(self.class_logits(self.hidden(tokens)), dim=-1)
+
+
+def next_request_loss(logits: list[torch.Tensor], tokens: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    """Generative loss: cross-entropy of each request given the ones before it.
+
+    Position ``t`` predicts request ``t + 1``; pairs whose input is padding are
+    skipped. Returns ``(total, per-field losses)``.
+    """
+    tokens = tokens.long()
+    target = tokens[:, 1:]
+    real = tokens[:, :-1, 0] < logits[0].shape[-1]  # input position holds a real request
+    per_field = []
+    for i, lg in enumerate(logits):
+        per_field.append(F.cross_entropy(lg[:, :-1][real], target[..., i][real]))
+    return torch.stack(per_field).sum(), per_field
 
 
 class BetaVAE(nn.Module):
@@ -115,6 +192,12 @@ class PolicyMLP(nn.Module):
 
 def build_model(kind: str, config: dict[str, Any]) -> nn.Module:
     """Instantiate an architecture from its saved ``config.json``."""
+    if kind == "seq":
+        return TraceTransformer(
+            int(config.get("seq_len", SEQ_LEN)), int(config.get("d_model", 64)), int(config.get("n_heads", 4)),
+            int(config.get("n_layers", 2)), int(config.get("d_ff", 128)), float(config.get("dropout", 0.1)),
+            tuple(config.get("vocab", TOKEN_VOCAB)), int(config.get("n_classes", N_CLASSES)),
+        )
     if kind == "vae":
         return BetaVAE(int(config.get("input_dim", VAE_INPUT_DIM)), int(config.get("latent_dim", FINGERPRINT_DIM)))
     if kind == "mlp":

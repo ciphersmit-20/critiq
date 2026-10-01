@@ -22,7 +22,7 @@ from critiq.hub.push_data import repo_id
 
 logger = logging.getLogger(__name__)
 
-COMPONENTS = ("rf", "vae", "vae_plain", "mlp")
+COMPONENTS = ("seq", "rf", "vae", "vae_plain", "mlp")
 
 
 def models_root(cfg: Config) -> Path:

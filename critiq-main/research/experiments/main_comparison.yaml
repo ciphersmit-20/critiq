@@ -1,7 +1,7 @@
 name: main_comparison
 description: >
-  Headline result. Linux-like schedulers vs BFQ with a static class map vs BFQ + CritiQ,
-  on the test period of every FIU and MSR trace and on the Alibaba hold-out subset.
+  Headline result. Linux-like schedulers at default priorities vs mq-deadline with a static
+  class-to-priority map vs mq-deadline + CritiQ, on the test period of every device/trace.
   Each seed draws a different segment start inside the test period.
 segments:
   - {dataset: fiu, traces: all, period: test, segment_s: 600}
@@ -13,5 +13,5 @@ arms:
   - {name: mq_deadline, scheduler: mq_deadline, policy: baseline}
   - {name: kyber, scheduler: kyber, policy: baseline}
   - {name: bfq, scheduler: bfq, policy: baseline}
-  - {name: bfq_static_rf, scheduler: bfq, policy: static_rf}
-  - {name: bfq_critiq, scheduler: bfq, policy: critiq}
+  - {name: static_map, scheduler: mq_deadline, policy: static_map}
+  - {name: critiq, scheduler: mq_deadline, policy: critiq}

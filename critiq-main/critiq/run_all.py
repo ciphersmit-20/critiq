@@ -9,8 +9,9 @@ after an interruption; progress lives in ``data/run_all_state.json``):
  4. calibrate  fit the HDD model to MSR response times
  5. features   Tier-1 actor features
  6. push1      stage-1 data → private HF dataset repo
- 7. train_rf   notebook 01, executed locally on CPU → ``rf/`` on the model repo
- 8. labels     pull the RF; class-mix statistics, VAE targets, priority labels
+ 7. train_clf  notebook 01, executed locally on CPU → ``seq/`` (Trace Transformer) and
+               ``rf/`` (baseline) on the model repo
+ 8. labels     pull the classifier; class-mix statistics, VAE targets, priority labels
  9. push2      stage-2 data → dataset repo
 10. train_vae  notebook 02 → ``vae/`` and ``vae_plain/``
 11. train_mlp  notebook 03 → ``mlp/``
@@ -42,9 +43,9 @@ from critiq.schema import DATASETS
 
 logger = logging.getLogger(__name__)
 
-STAGES: tuple[str, ...] = ("check", "parse", "devices", "calibrate", "features", "push1", "train_rf", "labels", "push2",
-                           "train_vae", "train_mlp", "deploy", "pull", "research")
-NOTEBOOKS = {"train_rf": "01_train_random_forest.ipynb", "train_vae": "02_train_beta_vae.ipynb",
+STAGES: tuple[str, ...] = ("check", "parse", "devices", "calibrate", "features", "push1", "train_clf", "labels",
+                           "push2", "train_vae", "train_mlp", "deploy", "pull", "research")
+NOTEBOOKS = {"train_clf": "01_train_classifier.ipynb", "train_vae": "02_train_beta_vae.ipynb",
              "train_mlp": "03_train_policy_mlp.ipynb", "deploy": "04_deploy_hf_space.ipynb"}
 
 
@@ -236,11 +237,11 @@ class RunAll:
             raise StageError(f"{e}\n(labeling.label_source is fiu_process_map: the team must fill the map)") from e
         self._mark("push1", counts=res["counts"], commit=res["commit"])
 
-    def stage_train_rf(self) -> None:
+    def stage_train_clf(self) -> None:
         s1, _ = self._stage_dirs()
-        self.run_notebook("train_rf", {"local_data_dir": str(s1), "n_jobs": self.jobs})
-        self._copy_to_snapshot("rf")
-        self._mark("train_rf")
+        self.run_notebook("train_clf", {"local_data_dir": str(s1), "n_jobs": self.jobs})
+        self._copy_to_snapshot("seq", "rf")
+        self._mark("train_clf")
 
     def stage_labels(self) -> None:
         from critiq.inference.hub_local import HubLocalClient

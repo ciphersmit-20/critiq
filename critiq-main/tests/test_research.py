@@ -54,7 +54,7 @@ def test_research_pipeline_regenerates_everything(tmp_path, monkeypatch) -> None
         assert run_experiment(cfg, name, n_jobs=1)["runs"] > 0
     assert run_experiment(cfg, "api_consistency").get("skipped")  # no Space in tests: skipped, not crashed
     runs = list_runs(cfg)
-    assert set(runs["arm"]) >= {"noop", "mq_deadline", "kyber", "bfq", "bfq_static_rf", "bfq_critiq", "no_guard"}
+    assert set(runs["arm"]) >= {"noop", "mq_deadline", "kyber", "bfq", "static_map", "critiq", "no_guard"}
     n_before = len(runs)
     run_experiment(cfg, "main_comparison")  # resume: nothing re-run
     assert len(list_runs(cfg)) == n_before
@@ -65,10 +65,10 @@ def test_research_pipeline_regenerates_everything(tmp_path, monkeypatch) -> None
 
     tables = research / "results" / "tables"
     for t in ("main_comparison", "ablations", "robustness", "significance", "fairness_throughput", "overhead",
-              "rf_metrics", "per_run_latency"):
+              "rf_metrics", "per_run_latency"):  # classifier_metrics needs a seq/ model (see test_run_all)
         assert (tables / f"{t}.csv").is_file() and (tables / f"{t}.md").is_file(), t
     mc = pd.read_csv(tables / "main_comparison.csv")
-    assert {"p99_ci_lo_ms", "p99_ci_hi_ms", "p99_vs_bfq_pct"} <= set(mc.columns)
+    assert {"p99_ci_lo_ms", "p99_ci_hi_ms", "p99_vs_base_pct"} <= set(mc.columns)
     rob = pd.read_csv(tables / "robustness.csv")
     assert "simulator_fidelity" in set(rob["test"])
     figs = research / "results" / "figures"

@@ -3,7 +3,7 @@
 ``POST {space_url}/v1/infer_cycle`` with timeout, retries and exponential
 backoff. Any failure after the last retry raises
 :class:`~critiq.inference.contract.InferenceUnavailable`, which the Guard
-turns into RF-ONLY (if the RF is available locally) or BYPASS.
+turns into CLASS-ONLY (if the RF is available locally) or BYPASS.
 If a token is available (``HF_TOKEN`` or ``hf auth login``) it is sent as a bearer
 token (needed for private Spaces).
 """

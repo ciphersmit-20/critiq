@@ -15,7 +15,7 @@ def test_default_config_loads(cfg) -> None:
     assert cfg.seed == 42
     assert cfg.cycle_ms == 500
     assert cfg.parsing.chunk_rows == 1_000_000
-    assert cfg.rf_only_map[4] == 3
+    assert cfg.class_map[4] == 3
     assert list(cfg.classes) == ["latency_critical", "interactive", "throughput", "maintenance", "system"]
 
 
@@ -46,8 +46,8 @@ def test_config_is_read_only_copy(cfg) -> None:
     "override, message",
     [
         ({"split": {"train": 0.8}}, "split"),
-        ({"rf_only_map": {5: 1}}, "rf_only_map"),
-        ({"rf_only_map": {4: 7}}, "rf_only_map"),
+        ({"class_map": {5: 1}}, "class_map"),
+        ({"class_map": {4: 7}}, "class_map"),
         ({"parsing": {"max_malformed_fraction": 1.5}}, "max_malformed_fraction"),
         ({"huggingface": {"inference_mode": "cloud"}}, "inference_mode"),
         ({"cost": {"class_weights": {0: 0.5, 1: 0.5, 2: 0.5, 3: 0.0, 4: 0.0}}}, "class_weights"),

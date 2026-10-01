@@ -3,7 +3,8 @@ plain JSON for configs, scalers, clusters and thresholds. No pickle.
 
 Model repo layout (one subfolder per component)::
 
-    rf/model.skops  rf/config.json  rf/metrics.json
+    seq/model.safetensors  seq/config.json  seq/metrics.json   (Trace Transformer: the classifier)
+    rf/model.skops  rf/config.json  rf/metrics.json            (Random Forest: baseline classifier)
     vae/model.safetensors  vae/config.json  vae/scaler.json  vae/kmeans.json
     vae/ood_thresholds.json  vae/metrics.json
     vae_plain/...   (same files; ablation variant, beta=0 and no aux loss)
@@ -61,7 +62,7 @@ def save_torch(model: Any, directory: str | Path, config: dict[str, Any]) -> Non
 
 
 def load_torch(kind: str, directory: str | Path) -> tuple[Any, dict[str, Any]]:
-    """Load a ``vae`` or ``mlp`` model saved by :func:`save_torch` (eval mode, CPU)."""
+    """Load a ``seq``, ``vae`` or ``mlp`` model saved by :func:`save_torch` (eval mode, CPU)."""
     from safetensors.torch import load_file
 
     from .architectures import build_model

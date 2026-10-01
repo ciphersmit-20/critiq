@@ -26,14 +26,15 @@ LIMITATIONS = [
     "Results come from a trace-driven simulator. The Linux schedulers are approximations (no request merging, "
     "no BFQ idling/anticipation, Kyber throttles on total latency because the simulated device has no internal "
     "queue). See the calibration table for how closely the device model follows MSR's recorded latencies.",
-    "RF training labels come from a hand-built FIU process→class map; label quality bounds classifier quality.",
+    "Classifier training labels come from a hand-built FIU process→class map; label quality bounds classifier "
+    "quality.",
     "Priority labels come from counterfactual simulation with a short horizon (cost.horizon_cycles) under the "
-    "approximate BFQ model, and exist only for train/validation periods.",
+    "approximate scheduler model, and exist only for train/validation periods.",
     "FIU and Alibaba text formats were implemented from the project specification; check `format_verified` in "
     "each trace's meta.json and the parser notes in the README.",
     "Block traces carry no sync flag; Kyber's sync-write domain uses a size threshold instead.",
     "The Page-Hinkley detector with the specified delta/threshold raises roughly one false alarm per ~1,500 "
-    "stationary cycles, each costing a few RF-ONLY cycles.",
+    "stationary cycles, each costing a few CLASS-ONLY cycles.",
     "Track B (live Linux daemon) is not implemented; the live actuator is a documented stub.",
 ]
 
@@ -61,9 +62,9 @@ def headline(cfg) -> list[str]:  # noqa: ANN001
         if CRITIQ_ARM in g.index and BASE_ARM in g.index:
             c, b = g.loc[CRITIQ_ARM], g.loc[BASE_ARM]
             lines.append(
-                f"- **P99, {cls.replace('_', '-')} requests:** BFQ + CritiQ {c.p99_mean_ms:.2f} ms "
-                f"(95% CI {c.p99_ci_lo_ms:.2f}–{c.p99_ci_hi_ms:.2f}) vs plain BFQ {b.p99_mean_ms:.2f} ms "
-                f"(95% CI {b.p99_ci_lo_ms:.2f}–{b.p99_ci_hi_ms:.2f}); change {c.p99_vs_bfq_pct:+.1f}% "
+                f"- **P99, {cls.replace('_', '-')} requests:** mq-deadline + CritiQ {c.p99_mean_ms:.2f} ms "
+                f"(95% CI {c.p99_ci_lo_ms:.2f}–{c.p99_ci_hi_ms:.2f}) vs plain mq-deadline {b.p99_mean_ms:.2f} ms "
+                f"(95% CI {b.p99_ci_lo_ms:.2f}–{b.p99_ci_hi_ms:.2f}); change {c.p99_vs_base_pct:+.1f}% "
                 f"over {int(c.segments)} segments.")
     sig = tables_dir(cfg) / "significance.csv"
     if sig.is_file():
@@ -71,18 +72,19 @@ def headline(cfg) -> list[str]:  # noqa: ANN001
         row = s[(s["arm"] == CRITIQ_ARM) & (s["scope"] == "all datasets")]
         if len(row):
             r = row.iloc[0]
-            lines.append(f"- **Paired test (per segment, vs BFQ):** median change {r.median_rel_change_pct:+.1f}%, "
-                         f"{int(r.wins)} wins / {int(r.losses)} losses, Wilcoxon p = {r.wilcoxon_p:.3g}, "
+            lines.append(f"- **Paired test (per segment, vs mq-deadline):** median change "
+                         f"{r.median_rel_change_pct:+.1f}%, {int(r.wins)} wins / {int(r.losses)} losses, "
+                         f"Wilcoxon p = {r.wilcoxon_p:.3g}, "
                          f"rank-biserial r = {r.rank_biserial:+.2f}.")
-    return lines or ["_main_comparison has no BFQ/CritiQ pair to compare._"]
+    return lines or ["_main_comparison has no mq-deadline/CritiQ pair to compare._"]
 
 
 def missed_targets(cfg) -> list[str]:  # noqa: ANN001
     out = []
-    rf = report(cfg, "rf")
-    if rf and rf.get("targets_missed"):
-        f1, rec = rf.get("macro_f1", float("nan")), rf.get("latency_critical_recall", float("nan"))
-        out.append(f"Random Forest: {', '.join(rf['targets_missed'])} (macro-F1 {f1:.3f}, LC recall {rec:.3f}).")
+    clf = report(cfg, "seq") or report(cfg, "rf")
+    if clf and clf.get("targets_missed"):
+        f1, rec = clf.get("macro_f1", float("nan")), clf.get("latency_critical_recall", float("nan"))
+        out.append(f"Classifier: {', '.join(clf['targets_missed'])} (macro-F1 {f1:.3f}, LC recall {rec:.3f}).")
     v = report(cfg, "vae")
     if v and v.get("targets_missed"):
         out.append(f"beta-VAE: {', '.join(v['targets_missed'])}.")
@@ -118,12 +120,14 @@ def main() -> int:
         "- Parsed traces: " + ", ".join(f"{k} {v}" for k, v in traces.items()) + ".",
         f"- Saved runs: {len(runs)} across {runs['experiment'].nunique() if len(runs) else 0} experiments; "
         f"seeds {list(cfg.eval.seeds)}; cycle {cfg.cycle_ms} ms; device profile `{cfg.sim.device_profile}`.",
-        "- Main comparison: BFQ + CritiQ against noop, mq-deadline, Kyber, BFQ and BFQ with a static class map, "
+        "- Main comparison: mq-deadline + CritiQ against plain mq-deadline, noop, Kyber, BFQ and mq-deadline with a "
+        "static class map, "
         "on test-period segments (splits are by time; Alibaba is a hold-out dataset).", "",
         "## Headline", "", *headline(cfg), "",
-        "## Robustness (never worse than BFQ + tolerance)", "", section_table(cfg, "robustness"),
+        "## Robustness (never worse than mq-deadline + tolerance)", "", section_table(cfg, "robustness"),
         "## Ablations", "", section_table(cfg, "ablations"),
-        "## Models", "", "### Random Forest", "", section_table(cfg, "rf_metrics"),
+        "## Models", "", "### Trace Transformer (Tier 2 classifier)", "", section_table(cfg, "classifier_metrics"),
+        "### Random Forest (baseline classifier)", "", section_table(cfg, "rf_metrics"),
         "### beta-VAE", "", section_table(cfg, "vae_quality"), "### Policy MLP", "", section_table(cfg, "mlp_metrics"),
         "## Simulator fidelity", "", section_table(cfg, "calibration", "run `critiq calibrate`"),
         "## Overhead", "", section_table(cfg, "overhead"),
@@ -134,12 +138,18 @@ def main() -> int:
     parts += [f"- {m}" for m in missed] if missed else ["- None recorded (or results not yet available)."]
     limits = list(LIMITATIONS)
     if str(cfg.labeling.get("label_source", "fiu_process_map")) == "msr_behavior_rules":
-        limits.insert(0, "**MSR-only build.** FIU traces were not available, so the Random Forest was trained on MSR "
-                         "actor-windows labelled by transparent behaviour rules (labeling.behavior_rules). The RF "
-                         "largely re-learns those rules, so its accuracy is not evidence of learned classification; "
-                         "the contribution under test is what CritiQ does with the classes (fingerprinting, Guard, "
-                         "policy). The 'unseen dataset' test uses MSR servers held out of training instead of Alibaba.")
-        limits[:] = [x for x in limits if not x.startswith("RF training labels come from a hand-built FIU")]
+        limits.insert(0, "**MSR-only build.** FIU traces were not available, so class labels are transparent "
+                         "behaviour rules over the 12 actor features (labeling.behavior_rules). The Random Forest "
+                         "baseline reads those same features and simply re-learns the rules, so its score is not "
+                         "evidence of learning. The Trace Transformer reads only raw request sequences, so its "
+                         "score shows how well request order alone reveals the rule class - but the classes "
+                         "themselves remain rule-defined, not ground truth about applications.")
+        limits.insert(1, "**Shared devices are a modelling choice.** Each MSR volume was recorded on its own "
+                         "storage. Here several volumes are replayed together, at their recorded times, on one "
+                         "simulated disk array sized from the offered load (config section `devices`), to create "
+                         "the contention that prioritisation is about. The 'unseen' test uses a device held out of "
+                         "training; its volumes also occur on training devices in other combinations.")
+        limits[:] = [x for x in limits if not x.startswith("Classifier training labels come from a hand-built FIU")]
     parts += ["", "## Limitations", "", *[f"- {x}" for x in limits], ""]
     out = cfg.resolve_path("research") / "reports" / "SUMMARY.md"
     out.parent.mkdir(parents=True, exist_ok=True)

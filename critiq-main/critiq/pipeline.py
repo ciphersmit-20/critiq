@@ -6,19 +6,21 @@
    eligible actor and the 60 system statistics (class mix from the stabilized
    classes actors held when each request arrived).
 2. **Inference** — one ``infer_cycle`` call (remote API or hub_local weights):
-   RF class/confidence per actor, VAE fingerprint + OOD scores, MLP priority.
-3. **Classifier** — stabilizer on the raw RF classes; the new stabilized
+   class/confidence per actor (Trace Transformer over the actor's request
+   tokens), VAE fingerprint + OOD scores, MLP priority.
+3. **Classifier** — stabilizer on the raw classes; the new stabilized
    classes tag each actor's *future* arrivals (so the class mix at runtime is
    built exactly like the training data).
 4. **Fingerprinter** — ready / not ready / OOD.
-5. **Guard** — FULL / RF_ONLY / BYPASS with a logged reason.
+5. **Guard** — FULL / CLASS_ONLY / BYPASS with a logged reason.
 6. **Policy** — priorities for the mode; P0-share cap; starvation promotion.
 7. **Actuator + Feedback** — apply changed priorities; per-cycle records;
    OOD buffer.
 
 ``policy`` selects what drives priorities: ``"critiq"`` (the full system),
-``"static_rf"`` (always RF_ONLY: BFQ + static class map) or ``"baseline"``
-(no CritiQ at all). ``ablation`` is one of :data:`ABLATIONS`.
+``"static_map"`` (always CLASS_ONLY: the static class map) or ``"baseline"``
+(no CritiQ at all). ``scheduler`` defaults to ``sim.scheduler``. ``ablation`` is one of :data:`ABLATIONS`
+(``rf_classifier`` needs a client built with ``classifier="rf"``).
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ from critiq.inference.contract import (
 )
 from critiq.sim.engine import DEFAULT_PRIORITY, RequestArrays
 from critiq.sim.runner import build_engine
-from critiq.tier1_observer.observer import Observer, extract_actor_features
+from critiq.tier1_observer.observer import Observer, extract_actor_features, tokens_fn
 from critiq.tier2_classifier.classifier import Classifier, classify_actor_table
 from critiq.tier3_fingerprinter.fingerprinter import Fingerprinter, FingerprintStatus
 from critiq.tier4_guard.diversity import class_entropy_bits
@@ -55,8 +57,9 @@ from critiq.traces import Trace
 
 logger = logging.getLogger(__name__)
 
-ABLATIONS: tuple[str, ...] = ("no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector")
-POLICIES: tuple[str, ...] = ("critiq", "static_rf", "baseline")
+ABLATIONS: tuple[str, ...] = ("no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector",
+                              "rf_classifier")
+POLICIES: tuple[str, ...] = ("critiq", "static_map", "baseline")
 TIERS: tuple[str, ...] = ("t1_observer", "inference", "t2_classifier", "t3_fingerprinter", "t4_guard",
                           "t5_policy", "t6_actuator", "t7_feedback")
 
@@ -71,17 +74,35 @@ class RunResult:
     ood: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
-def _proba_fn(client: InferenceClient) -> Callable[[np.ndarray], np.ndarray]:
+def _local(client: InferenceClient) -> Any:
+    """The client (or its local fallback) that can classify whole tables in-process, if any."""
     if hasattr(client, "classify_matrix"):
-        return client.classify_matrix  # type: ignore[attr-defined]
-    rf_fb = getattr(client, "rf_fallback", None)
-    if rf_fb is not None and hasattr(rf_fb, "classify_matrix"):
-        return rf_fb.classify_matrix
+        return client
+    fb = getattr(client, "clf_fallback", None)
+    return fb if fb is not None and hasattr(fb, "classify_matrix") else None
 
-    def via_api(X: np.ndarray) -> np.ndarray:
+
+def needs_tokens(client: InferenceClient) -> bool:
+    """Does the client's classifier read request tokens (Trace Transformer)?"""
+    local = _local(client)
+    if local is not None:
+        return bool(local.needs_tokens)
+    try:
+        return client.spec().extra.get("classifier") == "seq"
+    except InferenceUnavailable:
+        return False
+
+
+def _proba_fn(client: InferenceClient) -> Callable[[np.ndarray, np.ndarray | None], np.ndarray]:
+    local = _local(client)
+    if local is not None:
+        return local.classify_matrix
+
+    def via_api(X: np.ndarray, tokens: np.ndarray | None = None) -> np.ndarray:
         out = np.zeros((len(X), 5))
         for lo in range(0, len(X), 500):
-            acts = [ActorFeatures(i, X[i]) for i in range(lo, min(lo + 500, len(X)))]
+            acts = [ActorFeatures(i, X[i], None if tokens is None else tokens[i])
+                    for i in range(lo, min(lo + 500, len(X)))]
             for a in client.classify(acts):
                 out[a.actor_id] = a.probabilities
         return out
@@ -92,7 +113,7 @@ def _proba_fn(client: InferenceClient) -> Callable[[np.ndarray], np.ndarray]:
 def reference_class_tags(cfg: Config, trace: Trace, client: InferenceClient) -> np.ndarray:
     """Evaluation class per request, identical for every scheduler compared.
 
-    Classes come from a ``noop`` replay classified by the RF + stabilizer; each
+    Classes come from a replay at default priorities, classified + stabilized; each
     request gets its actor's stabilized class as of the end of the previous
     cycle (-1 before the actor's first classification).
     """
@@ -101,7 +122,8 @@ def reference_class_tags(cfg: Config, trace: Trace, client: InferenceClient) -> 
     tags = np.full(n, -1, dtype=np.int8)
     if af.empty:
         return tags
-    cls = classify_actor_table(cfg, _proba_fn(client), af)
+    cls = classify_actor_table(cfg, _proba_fn(client), af,
+                               tokens_fn(cfg, trace) if needs_tokens(client) else None)
     cyc = int(cfg.cycle_ms * 1000)
     ts = trace.events["ts_us"].to_numpy(np.int64)
     actor = trace.events["actor_id"].to_numpy(np.int64)
@@ -126,7 +148,7 @@ def run_critiq(
     trace: Trace,
     cfg: Config,
     client: InferenceClient | None = None,
-    scheduler: str = "bfq",
+    scheduler: str | None = None,
     policy: str = "critiq",
     ablation: str | None = None,
     eval_classes: np.ndarray | None = None,
@@ -138,6 +160,7 @@ def run_critiq(
         raise ValueError(f"policy must be one of {POLICIES}")
     if ablation is not None and ablation not in ABLATIONS:
         raise ValueError(f"ablation must be one of {ABLATIONS}")
+    scheduler = scheduler or str(cfg.sim.scheduler)
     req = RequestArrays.from_frame(trace.events)
     engine = build_engine(cfg, req, scheduler, trace.n_actors, trace.span_bytes, trace.spindles)
     meta: dict[str, Any] = {
@@ -160,6 +183,9 @@ def run_critiq(
         thresholds, revision, vae_variant = {}, "unavailable", "unknown"
     if ablation == "plain_ae" and vae_variant != "vae_plain":
         raise ValueError("ablation plain_ae needs a hub_local client built with vae_variant='vae_plain'")
+    with_tokens = needs_tokens(client)
+    if ablation == "rf_classifier" and with_tokens:
+        raise ValueError("ablation rf_classifier needs a hub_local client built with classifier='rf'")
     meta.update(model_revision=revision, vae_variant=vae_variant)
 
     cyc = int(cfg.cycle_ms * 1000)
@@ -167,7 +193,7 @@ def run_critiq(
     classifier = Classifier(cfg)
     fingerprinter = Fingerprinter(thresholds, ood_enabled=ablation != "no_vae")
     guard = Guard(cfg, enabled=ablation != "no_guard", change_detector=ablation != "no_change_detector",
-                  force_mode=Mode.RF_ONLY if policy == "static_rf" else None)
+                  force_mode=Mode.CLASS_ONLY if policy == "static_map" else None)
     pol = Policy(cfg)
     actuator = SimActuator(engine)
     feedback = Feedback(cfg)
@@ -199,7 +225,8 @@ def run_critiq(
             "read_share": float((req.op[arrivals] == 0).mean()) if n_arr else float("nan"),
         }
         prev_i = engine.i
-        actors = [ActorFeatures(int(a), f) for a, f in zip(ids, feats, strict=True)]
+        toks = observer.actor_tokens(t_end, ids) if with_tokens and len(ids) else [None] * len(ids)
+        actors = [ActorFeatures(int(a), f, t) for a, f, t in zip(ids, feats, toks, strict=True)]
         tim["t1_observer"] = time.perf_counter() - t0
 
         t0 = time.perf_counter()
@@ -210,7 +237,7 @@ def run_critiq(
         except InferenceUnavailable as e:
             inf, rf_available = None, False
             logger.debug("cycle %d: no model available (%s)", c, e)
-        inference_ok = inf is not None and inf.source != "fallback_rf"
+        inference_ok = inf is not None and inf.source != "fallback_clf"
         mlp_override: dict[int, int] = {}
         if ablation == "no_vae" and inf is not None and inf.actors and inference_ok:
             try:

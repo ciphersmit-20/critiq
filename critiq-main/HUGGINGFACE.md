@@ -27,7 +27,7 @@ run's `run.json`. Pin that commit for the final `make research`.
 |---|---|---|
 | GET | `/health` | status, model revision, loaded components |
 | GET | `/v1/spec` | feature orders, classes, thresholds, versions |
-| POST | `/v1/classify` | Random Forest class, confidence, margin, probabilities per actor |
+| POST | `/v1/classify` | Trace Transformer class, confidence, margin, probabilities per actor (send `features` and request `tokens`) |
 | POST | `/v1/fingerprint` | beta-VAE fingerprint, reconstruction error, Mahalanobis distance, cluster, predicted P99, OOD flags |
 | POST | `/v1/policy` | MLP priority P0–P3 per actor |
 | POST | `/v1/infer_cycle` | all of the above for one 500 ms cycle in a single call |

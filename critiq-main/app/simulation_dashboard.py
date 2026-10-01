@@ -35,7 +35,7 @@ from critiq.traces import list_traces, load_trace
 
 st.set_page_config(page_title="CritiQ v2 simulation", page_icon="💽", layout="wide")
 
-MODE_COLORS = {"FULL": "#2e7d32", "RF_ONLY": "#f9a825", "BYPASS": "#9e9e9e"}
+MODE_COLORS = {"FULL": "#2e7d32", "CLASS_ONLY": "#f9a825", "BYPASS": "#9e9e9e"}
 PRIO_NAMES = {0: "P0", 1: "P1", 2: "P2", 3: "P3"}
 TIER_NAMES = ["1 Observer", "2 Classifier", "3 Fingerprinter", "4 Guard", "5 Policy", "6 Actuator", "7 Feedback"]
 
@@ -82,7 +82,7 @@ def get_client(mode: str):
 # ------------------------------------------------------------------ header
 st.title("CritiQ v2 — learned disk I/O priorities, simulated")
 st.caption("Every 500 ms CritiQ observes each actor's I/O, classifies it, fingerprints the whole workload, "
-           "decides whether it is safe to act (Guard), and assigns priorities P0–P3 to the BFQ scheduler.")
+           "decides whether it is safe to act (Guard), and assigns priorities P0–P3 to the I/O scheduler.")
 models = current_models(cfg)
 h1, h2, h3, h4 = st.columns(4)
 health = space_health(str(cfg.huggingface.space_url))
@@ -108,12 +108,15 @@ with st.sidebar:
     start_s = st.number_input("Segment start (s)", min_value=0.0, value=0.0, step=30.0)
     duration_s = st.number_input("Segment length (s)", min_value=5.0, value=60.0, step=15.0)
     baselines = st.multiselect("Compare with schedulers", ["noop", "mq_deadline", "kyber", "bfq"],
-                               default=["bfq"])
+                               default=[str(cfg.sim.scheduler)])
     mode = st.radio("Inference mode", ["hub_local", "remote"],
                     index=0 if cfg.huggingface.inference_mode == "hub_local" else 1)
     seed = st.number_input("Seed", value=int(cfg.seed), step=1)
     speed = st.slider("Play speed (cycles/s)", 1, 20, 5)
     run_clicked = st.button("Run simulation", type="primary", disabled=not traces)
+
+
+CRITIQ_LABEL = f"{cfg.sim.scheduler} + CritiQ"
 
 
 def run_simulation() -> dict[str, Any]:
@@ -130,8 +133,8 @@ def run_simulation() -> dict[str, Any]:
                       {"decisions": [(d.actor_id, keys.get(d.actor_id, str(d.actor_id)), d.raw_class, d.confidence,
                                       d.stable_class, d.changed) for d in r["decisions"]]})
 
-    critiq = run_critiq(tr, cfg, client, scheduler="bfq", policy="critiq", eval_classes=tags, on_cycle=grab)
-    results = {"bfq + CritiQ": critiq}
+    critiq = run_critiq(tr, cfg, client, policy="critiq", eval_classes=tags, on_cycle=grab)
+    results = {CRITIQ_LABEL: critiq}
     for s in baselines:
         results[s] = run_critiq(tr, cfg, None, scheduler=s, policy="baseline", eval_classes=tags)
     return {"frames": frames, "results": results, "label": f"{dataset}/{trace} [{start_s:g}s +{duration_s:g}s]",
@@ -250,7 +253,7 @@ def guard_timeline(cycles: pd.DataFrame, key: str) -> None:
         return
     fig = px.scatter(cycles, x="cycle_idx", y="mode", color="mode", color_discrete_map=MODE_COLORS,
                      hover_data=["reason"], height=260,
-                     category_orders={"mode": ["FULL", "RF_ONLY", "BYPASS"]})
+                     category_orders={"mode": ["FULL", "CLASS_ONLY", "BYPASS"]})
     fig.update_traces(marker=dict(size=5, symbol="line-ns-open"))
     st.plotly_chart(fig, use_container_width=True, key=f"{key}_guard")
     share = cycles["mode"].value_counts(normalize=True).rename("share").reset_index()
@@ -261,7 +264,7 @@ if sim:
     st.subheader("Comparison")
     comparison(sim["results"], key="live")
     st.subheader("Guard timeline")
-    guard_timeline(sim["results"]["bfq + CritiQ"].cycles, key="live")
+    guard_timeline(sim["results"][CRITIQ_LABEL].cycles, key="live")
 
 # ----------------------------------------------------------- saved runs
 st.subheader("Saved research runs")

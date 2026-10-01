@@ -2,8 +2,11 @@
 
 All model execution goes through :class:`critiq_models.runtime.ModelBundle`,
 the same code ``critiq-main`` uses in ``hub_local`` mode. The API never makes
-FULL / RF-ONLY / BYPASS decisions; ``infer_cycle`` returns the MLP priority for
+FULL / CLASS-ONLY / BYPASS decisions; ``infer_cycle`` returns the MLP priority for
 every actor and the Guard in ``critiq-main`` decides whether to use it.
+
+The Tier-2 classifier is the Trace Transformer when the model repo has ``seq/``;
+it reads each actor's ``tokens``. A request without them is rejected with HTTP 422.
 
 Auth: when ``PRIVATE_SPACE=1`` every request must carry
 ``Authorization: Bearer <token>`` (Hugging Face validates the token for private
@@ -67,6 +70,10 @@ def _missing(e: MissingComponent) -> HTTPException:
     return HTTPException(status_code=503, detail=f"model component not loaded: {e}")
 
 
+def _invalid(e: ValueError) -> HTTPException:
+    return HTTPException(status_code=422, detail=str(e))
+
+
 @app.get("/health", response_model=HealthResponse)
 def health() -> dict[str, Any]:
     b = bundle()
@@ -87,6 +94,8 @@ def classify(req: ClassifyRequest) -> dict[str, Any]:
         actors = b.classify([a.model_dump() for a in req.actors]) if req.actors else []
     except MissingComponent as e:
         raise _missing(e) from e
+    except ValueError as e:
+        raise _invalid(e) from e
     return {"model_revision": b.revision, "actors": actors}
 
 
@@ -117,3 +126,5 @@ def infer_cycle(req: InferCycleRequest) -> dict[str, Any]:
         return b.infer_cycle(req.cycle_idx, req.system_stats, [a.model_dump() for a in req.actors])
     except MissingComponent as e:
         raise _missing(e) from e
+    except ValueError as e:
+        raise _invalid(e) from e

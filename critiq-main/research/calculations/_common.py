@@ -19,8 +19,9 @@ from critiq.metrics import cached_run_metrics
 from critiq.runs import list_runs
 
 MAIN = Path(__file__).resolve().parents[2]
-CRITIQ_ARM = "bfq_critiq"
-BASE_ARM = "bfq"
+CRITIQ_ARM = "critiq"        # mq-deadline + CritiQ priorities
+STATIC_ARM = "static_map"    # mq-deadline + static class-to-priority map
+BASE_ARM = "mq_deadline"     # plain mq-deadline: the baseline CritiQ is measured against
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("calculations")

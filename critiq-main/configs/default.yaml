@@ -67,11 +67,14 @@ guard:
   change_rf_only_cycles: 2
   page_hinkley: {delta: 0.005, threshold: 50.0, signals: [iops, mean_size_log2, read_share]}
 
-rf_only_map: {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
+class_map: {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
 
 feedback: {max_wait_ms: 500, ood_buffer_size: 20000}
 
 sim:
+  # The scheduler CritiQ sets priorities on. Plain (default priorities) it is the baseline CritiQ is
+  # measured against, and the offline replays (features, system statistics, labels) use it too.
+  scheduler: mq_deadline
   device_profile: hdd
   use_calibration: true               # use MSR-fitted HDD parameters once `critiq calibrate` has run
   hdd: {seek_ms_min: 0.5, seek_ms_max: 8.0, rotational_ms_avg: 4.17, transfer_mb_s: 120, sequential_threshold_bytes: 65536}
@@ -110,7 +113,7 @@ labeling:
   #                        evidence of learning; this is reported as a limitation.
   label_source: msr_behavior_rules
   fiu_map_min_coverage: 0.95          # fiu_process_map.csv must cover this share of FIU requests
-  rf_rows_per_actor_per_day: 2000     # RF training cap (applied in notebook 01)
+  rows_per_actor_per_day: 2000        # classifier training cap per actor per day (sampled when staging data)
   # Transparent threshold rules: MSR training labels when label_source = msr_behavior_rules;
   # otherwise only MSR test-time sanity labels and the FIU candidate dump's suggestions.
   behavior_rules:

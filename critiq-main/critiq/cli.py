@@ -274,7 +274,8 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     t0 = int(args.start_s * 1e6)
     tr = load_trace(cfg, args.dataset, args.trace, t0, t0 + int(args.duration_s * 1e6))
     tr.events["ts_us"] -= t0
-    client = make_client(cfg, args.mode, vae_variant="vae_plain" if args.ablation == "plain_ae" else "vae")
+    client = make_client(cfg, args.mode, vae_variant="vae_plain" if args.ablation == "plain_ae" else "vae",
+                         classifier="rf" if args.ablation == "rf_classifier" else "auto")
     tags = reference_class_tags(cfg, tr, client)
     res = run_critiq(tr, cfg, None if args.policy == "baseline" else client, scheduler=args.scheduler,
                      policy=args.policy, ablation=args.ablation, eval_classes=tags)
@@ -425,10 +426,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     rp.add_argument("--trace", required=True)
     rp.add_argument("--start-s", type=float, default=0.0)
     rp.add_argument("--duration-s", type=float, default=60.0)
-    rp.add_argument("--scheduler", default="bfq", choices=["noop", "mq_deadline", "kyber", "bfq", "priority"])
-    rp.add_argument("--policy", default="critiq", choices=["critiq", "static_rf", "baseline"])
+    rp.add_argument("--scheduler", default=None, choices=["noop", "mq_deadline", "kyber", "bfq", "priority"],
+                    help="default: sim.scheduler from the config")
+    rp.add_argument("--policy", default="critiq", choices=["critiq", "static_map", "baseline"])
     rp.add_argument("--ablation", default=None,
-                    choices=["no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector"])
+                    choices=["no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector",
+                             "rf_classifier"])
     rp.add_argument("--mode", default=None, choices=["remote", "hub_local"], help="inference mode override")
     rp.set_defaults(func=cmd_run)
 

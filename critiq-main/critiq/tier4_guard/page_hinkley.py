@@ -10,7 +10,7 @@ After an alarm the detector resets.
 With the spec's ``delta=0.005`` and ``threshold=50`` the false-alarm rate on
 stationary Gaussian noise is about one per 1,500 cycles (measured over 5 seeds
 × 20,000 cycles); each costs ``change_rf_only_cycles`` + hysteresis cycles of
-RF-ONLY. A real level shift of several standard deviations fires within tens
+CLASS-ONLY. A real level shift of several standard deviations fires within tens
 of cycles.
 """
 

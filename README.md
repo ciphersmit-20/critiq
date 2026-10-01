@@ -3,6 +3,11 @@
 A learned, seven-tier disk I/O prioritisation system, evaluated by trace-driven simulation
 (final-year major project, SIT Tumakuru, ISE, 2025–26).
 
+When several workloads share a disk, CritiQ recognises the latency-sensitive ones with a small
+GPT-style Transformer over their request sequences, fingerprints the overall load with a
+beta-VAE, and sets Linux `mq-deadline` I/O priority classes with a policy network — falling
+back to safe behaviour whenever the models are unsure. It is compared against plain `mq-deadline`.
+
 ## Quick start: run the whole project on a new laptop
 
 Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk**, no GPU.
@@ -44,7 +49,7 @@ Using Claude Code on the new laptop: open the `CritQ` folder and say *"continue 
 | Folder | What | Start here |
 |---|---|---|
 | [`critiq-main/`](critiq-main/README.md) | Parsing, simulator, the seven tiers, data preparation, experiments, results, dashboard | `critiq-main/README.md` |
-| [`critiq-colab/`](critiq-colab/README.md) | The four Google Colab notebooks (RF → beta-VAE → MLP → API deployment) and the Hugging Face Space | `critiq-colab/README.md` |
+| [`critiq-colab/`](critiq-colab/README.md) | The four notebooks (Trace Transformer classifier → beta-VAE → MLP → API deployment) and the Hugging Face Space | `critiq-colab/README.md` |
 | [`CRITIQ_V2_CLAUDE_CODE_PROMPT.md`](CRITIQ_V2_CLAUDE_CODE_PROMPT.md) | The full project specification | — |
 
 Trained models and the REST API live on Hugging Face; the links are in

@@ -1,9 +1,9 @@
-"""Paired comparison of CritiQ (and the static class map) against plain BFQ.
+"""Paired comparison of CritiQ (and the static class map) against plain mq-deadline.
 
 Unit of analysis: one trace segment (dataset, segment, seed). Metric: P99 of the
 latency-critical class (or of all requests when a segment has none). Test:
 Wilcoxon signed-rank, two-sided. Effect sizes: median relative change and the
-matched-pairs rank-biserial correlation (negative = the arm is faster than BFQ).
+matched-pairs rank-biserial correlation (negative = the arm is faster than the baseline).
 
 Writes ``tables/significance``.
 """
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from _common import BASE_ARM, get_cfg, key_class, log, per_run_latency, tables_dir  # noqa: E402
+from _common import BASE_ARM, CRITIQ_ARM, STATIC_ARM, get_cfg, key_class, log, per_run_latency, tables_dir  # noqa: E402
 from scipy import stats  # noqa: E402
 
 from critiq.reporting import write_table  # noqa: E402
@@ -53,13 +53,13 @@ def main() -> int:
         log.warning("no main_comparison runs")
         return 0
     rows = []
-    for arm in ("bfq_critiq", "bfq_static_rf"):
+    for arm in (CRITIQ_ARM, STATIC_ARM):
         rows.append(compare(df, arm, "all datasets"))
         for ds, g in df.groupby("dataset"):
             rows.append(compare(g, arm, ds))
     out = pd.DataFrame([r for r in rows if r])
     write_table(out, tables_dir(cfg), "significance",
-                title="Paired comparison vs BFQ (P99 of latency-critical requests per segment)")
+                title="Paired comparison vs mq-deadline (P99 of latency-critical requests per segment)")
     log.info("significance: %d comparisons", len(out))
     return 0
 

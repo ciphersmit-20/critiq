@@ -32,9 +32,9 @@ def inputs(**kw) -> GuardInputs:
 # ------------------------------------------------------------------- guard
 def test_guard_cold_start_then_full_after_hysteresis(cfg) -> None:
     g = Guard(cfg, change_detector=False)
-    assert g.step(inputs(n_seen=10)).mode == Mode.RF_ONLY
+    assert g.step(inputs(n_seen=10)).mode == Mode.CLASS_ONLY
     modes = [g.step(inputs()).mode for _ in range(3)]
-    assert modes == [Mode.RF_ONLY, Mode.RF_ONLY, Mode.FULL]  # hysteresis_cycles = 3
+    assert modes == [Mode.CLASS_ONLY, Mode.CLASS_ONLY, Mode.FULL]  # hysteresis_cycles = 3
 
 
 def test_guard_drops_immediately_and_bypass_rules(cfg) -> None:
@@ -45,14 +45,14 @@ def test_guard_drops_immediately_and_bypass_rules(cfg) -> None:
     ood = FingerprintStatus("ready", ood=True)
     d = g.step(inputs(fingerprint=ood, mean_confidence=0.3))
     assert d.mode == Mode.BYPASS and "out-of-distribution" in d.reason
-    assert g.step(inputs(fingerprint=ood, mean_confidence=0.9)).target == Mode.RF_ONLY
+    assert g.step(inputs(fingerprint=ood, mean_confidence=0.9)).target == Mode.CLASS_ONLY
     assert g.step(inputs(rf_available=False)).mode == Mode.BYPASS
     g2 = Guard(cfg, change_detector=False)
     for _ in range(4):
         g2.step(inputs(entropy_bits=0.1))
     d = g2.step(inputs(entropy_bits=0.1))
     assert d.mode == Mode.BYPASS and "homogeneous" in d.reason
-    assert g2.step(inputs(inference_ok=False)).target == Mode.RF_ONLY
+    assert g2.step(inputs(inference_ok=False)).target == Mode.CLASS_ONLY
 
 
 def test_guard_change_alarm_flushes_and_holds(cfg) -> None:
@@ -66,7 +66,7 @@ def test_guard_change_alarm_flushes_and_holds(cfg) -> None:
     alarms = [i for i, d in enumerate(decisions) if d.flush]
     assert alarms and alarms[0] >= 100
     after = decisions[alarms[0]:alarms[0] + 3]
-    assert all(d.mode == Mode.RF_ONLY for d in after) and "hold" in after[1].reason
+    assert all(d.mode == Mode.CLASS_ONLY for d in after) and "hold" in after[1].reason
 
 
 def test_p0_share_cap(cfg) -> None:
@@ -107,7 +107,7 @@ def test_fingerprinter_states() -> None:
 def test_policy_modes(cfg) -> None:
     p = Policy(cfg)
     ds = [ClassDecision(1, 0, 0.9, 0.5, 0, False), ClassDecision(2, 4, 0.9, 0.5, 4, False)]
-    assert p.decide(Mode.RF_ONLY, ds, None, []) == {1: 0, 2: 3}
+    assert p.decide(Mode.CLASS_ONLY, ds, None, []) == {1: 0, 2: 3}
     assert p.decide(Mode.BYPASS, ds, None, [7, 9]) == {7: 2, 9: 2}
     assert p.decide(Mode.FULL, ds, None, [], mlp_override={1: 1}) == {1: 0, 2: 3}  # no inference -> map
 
@@ -130,10 +130,10 @@ def test_run_baseline_static_and_critiq(setup) -> None:
     client = HubLocalClient(cfg)
     tags = reference_class_tags(cfg, tr, client)
     assert len(tags) == len(tr.events) and (tags >= 0).mean() > 0.5
-    base = run_critiq(tr, cfg, scheduler="bfq", policy="baseline", eval_classes=tags)
+    base = run_critiq(tr, cfg, policy="baseline", eval_classes=tags)
     assert base.requests["total_us"].notna().all() and base.cycles.empty
-    static = run_critiq(tr, cfg, client, policy="static_rf", eval_classes=tags)
-    assert set(static.cycles["mode"]) <= {"RF_ONLY", "BYPASS"}
+    static = run_critiq(tr, cfg, client, policy="static_map", eval_classes=tags)
+    assert set(static.cycles["mode"]) <= {"CLASS_ONLY", "BYPASS"}
     full = run_critiq(tr, cfg, client, policy="critiq", eval_classes=tags)
     assert full.requests["total_us"].notna().all()
     assert "FULL" in set(full.cycles["mode"])

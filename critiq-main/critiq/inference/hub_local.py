@@ -32,7 +32,7 @@ class HubLocalClient:
     """Implements :class:`~critiq.inference.contract.InferenceClient` with local weights."""
 
     def __init__(self, cfg: Config | None = None, model_dir: str | Path | None = None,
-                 revision: str | None = None, vae_variant: str = "vae") -> None:
+                 revision: str | None = None, vae_variant: str = "vae", classifier: str = "auto") -> None:
         if model_dir is None:
             if cfg is None:
                 raise ValueError("give cfg or model_dir")
@@ -40,7 +40,8 @@ class HubLocalClient:
             if info is None:
                 raise InferenceUnavailable("no models pulled; run `critiq hub pull-models` first")
             model_dir, revision = info["path"], info["commit"]
-        self.bundle = ModelBundle(Path(model_dir), revision or "unknown", vae_subdir=vae_variant)
+        self.bundle = ModelBundle(Path(model_dir), revision or "unknown", vae_subdir=vae_variant,
+                                  classifier=classifier)
 
     @property
     def revision(self) -> str:
@@ -50,10 +51,15 @@ class HubLocalClient:
     def components(self) -> dict[str, bool]:
         return self.bundle.components
 
-    def classify_matrix(self, features: np.ndarray) -> np.ndarray:
-        """Batch RF probabilities for an (n, 12) matrix (offline labelling)."""
+    @property
+    def needs_tokens(self) -> bool:
+        """The classifier in use reads request tokens (Trace Transformer) rather than the 12 features."""
+        return self.bundle.needs_tokens
+
+    def classify_matrix(self, features: np.ndarray, tokens: np.ndarray | None = None) -> np.ndarray:
+        """Batch class probabilities for (n, 12) features / (n, SEQ_LEN, 4) tokens (offline labelling)."""
         try:
-            return self.bundle.classify_proba(features)
+            return self.bundle.classify_proba(features, tokens)
         except MissingComponent as e:
             raise InferenceUnavailable(f"missing component {e}") from e
 
@@ -75,8 +81,8 @@ class HubLocalClient:
     def infer_cycle(
         self, cycle_idx: int, system_stats: np.ndarray | None, actors: list[ActorFeatures]
     ) -> CycleInference:
-        if self.bundle.rf is None:
-            raise InferenceUnavailable("RF not available locally")
+        if not self.bundle.has_classifier:
+            raise InferenceUnavailable("classifier not available locally")
         t = time.perf_counter()
         d = self.bundle.infer_cycle(cycle_idx, None if system_stats is None else list(system_stats),
                                     actors_payload(actors))

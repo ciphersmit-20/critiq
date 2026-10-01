@@ -5,7 +5,7 @@ Environment variables (set as Space variables/secrets by notebook 04):
 * ``MODEL_REPO``        — e.g. ``user/critiq-v2-models`` (required unless MODEL_DIR is set)
 * ``MODEL_REVISION``    — branch or commit (default ``main``); resolved to a commit hash
 * ``HF_TOKEN``          — secret, needed when the model repo is private
-* ``REQUIRED_COMPONENTS`` — comma list, default ``rf,vae,mlp``; startup fails if any is missing
+* ``REQUIRED_COMPONENTS`` — comma list, default ``seq,vae,mlp``; startup fails if any is missing
 * ``MODEL_DIR``         — local folder instead of downloading (used by tests)
 """
 
@@ -26,7 +26,7 @@ class StartupError(RuntimeError):
 
 def load_bundle() -> tuple[ModelBundle, str]:
     """Return ``(bundle, model_repo)``; raises :class:`StartupError` on missing components."""
-    required = [c for c in os.environ.get("REQUIRED_COMPONENTS", "rf,vae,mlp").split(",") if c]
+    required = [c for c in os.environ.get("REQUIRED_COMPONENTS", "seq,vae,mlp").split(",") if c]
     local = os.environ.get("MODEL_DIR")
     if local:
         path, revision, repo = Path(local), f"local:{Path(local).name}", "local"

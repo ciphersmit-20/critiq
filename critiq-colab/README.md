@@ -6,15 +6,15 @@ push trained models to the **Hugging Face model repo**.
 
 | Order | Notebook | Trains / does | Needs first | Pushes |
 |---|---|---|---|---|
-| 1 | `01_train_random_forest.ipynb` | Random Forest (Tier 2) | stage-1 data | `rf/` |
-| 2 | `02_train_beta_vae.ipynb` | beta-VAE + `vae_plain` ablation (Tier 3) | stage-2 data built with this RF | `vae/`, `vae_plain/` |
+| 1 | `01_train_classifier.ipynb` | Trace Transformer (Tier 2): generative pre-training + fine-tuning; Random Forest baseline | stage-1 data | `seq/`, `rf/` |
+| 2 | `02_train_beta_vae.ipynb` | beta-VAE + `vae_plain` ablation (Tier 3) | stage-2 data built with this classifier | `vae/`, `vae_plain/` |
 | 3 | `03_train_policy_mlp.ipynb` | policy MLP (Tier 5) | `vae/` on the model repo | `mlp/` |
-| 4 | `04_deploy_hf_space.ipynb` | Docker Space serving all three | `rf/`, `vae/`, `mlp/` | the Space |
+| 4 | `04_deploy_hf_space.ipynb` | Docker Space serving all three | `seq/`, `vae/`, `mlp/` | the Space |
 
-Training is strictly sequential, like the runtime pipeline: RF → beta-VAE → MLP. Between
+Training is strictly sequential, like the runtime pipeline: classifier → beta-VAE → MLP. Between
 notebook 1 and 2 you go back to the laptop (`critiq hub pull-models`, `critiq labels
 priority`, `critiq hub push-data --stage 2`). Notebook 2 stops if the data was built with a
-different RF than the one on the model repo.
+different classifier than the one on the model repo.
 
 ## Opening a notebook in Colab
 

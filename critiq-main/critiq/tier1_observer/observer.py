@@ -5,9 +5,9 @@ offline (building training data), so training and runtime features match.
 
 Offline:
 
-* :func:`extract_actor_features` (Phase 4) — replay with ``noop``, 12 features
+* :func:`extract_actor_features` (Phase 4) — replay with ``sim.scheduler`` at default priorities, 12 features
   per eligible actor per cycle → ``data/features/<ds>/<trace>_actor.parquet``.
-* :func:`extract_system_stats` (Phase 7, needs the RF) — replay with ``noop``,
+* :func:`extract_system_stats` (Phase 7, needs the RF) — the same replay,
   tagging each request with its actor's stabilized class held when it arrived;
   60 statistics per active cycle plus the VAE auxiliary target
   ``log1p(P99 latency in ms of requests arriving in the next cycle)``
@@ -33,6 +33,7 @@ from critiq.sim.engine import Engine, RequestArrays
 from critiq.sim.runner import build_engine
 from critiq.tier1_observer.actor_features import compute_actor_features
 from critiq.tier1_observer.system_stats import compute_system_stats, window_full
+from critiq.tier1_observer.tokens import table_tokens, window_tokens
 from critiq.tier1_observer.windows import RequestIndex
 from critiq.traces import Trace, is_holdout, list_traces, load_trace, split_of_cycles
 
@@ -91,6 +92,10 @@ class Observer:
             self.min_requests, self.seq_history, self.small_write, self.tod,
         )
 
+    def actor_tokens(self, t_end_us: float, actor_ids: np.ndarray) -> np.ndarray:
+        """Request-token sequences ``(k, SEQ_LEN, 4)`` of ``actor_ids`` (Trace Transformer input)."""
+        return window_tokens(self.idx, self.engine.i, t_end_us, self.window_s, actor_ids)
+
     def system_stats(self, t_end_us: float) -> np.ndarray:
         return compute_system_stats(
             self.idx, self.engine.i, t_end_us, self.engine.qd, self.engine.cls, self.windows, self.bins, self.floor
@@ -107,6 +112,17 @@ class Observer:
     def window_empty(self, t_end_us: float) -> bool:
         i = self.engine.i
         return i == 0 or float(self.idx.req.ts[i - 1]) < t_end_us - self.window_s * 1e6
+
+
+def tokens_fn(cfg: Config, trace: Trace) -> Callable[[pd.DataFrame], np.ndarray]:
+    """Function giving the token sequences of actor-table rows (``t_end_us``, ``actor_id``) of ``trace``."""
+    idx = RequestIndex.build(RequestArrays.from_frame(trace.events), trace.n_actors)
+    window_s = float(cfg.features.actor_window_s)
+
+    def fn(rows: pd.DataFrame) -> np.ndarray:
+        return table_tokens(idx, rows["t_end_us"].to_numpy(), rows["actor_id"].to_numpy(), window_s)
+
+    return fn
 
 
 def _next_cycle(obs: Observer, c: int, cyc: int) -> int:
@@ -126,10 +142,10 @@ def _n_cycles(req: RequestArrays, cyc: int, window_s: float) -> int:
 
 
 def extract_actor_features(cfg: Config, trace: Trace, max_cycles: int | None = None) -> pd.DataFrame:
-    """Phase 4: per-actor features for every cycle of ``trace`` (noop replay)."""
+    """Phase 4: per-actor features for every cycle of ``trace`` (replay at default priorities)."""
     req = RequestArrays.from_frame(trace.events)
     cyc = int(cfg.cycle_ms * 1000)
-    eng = build_engine(cfg, req, "noop", trace.n_actors, trace.span_bytes, trace.spindles)
+    eng = build_engine(cfg, req, str(cfg.sim.scheduler), trace.n_actors, trace.span_bytes, trace.spindles)
     obs = Observer(cfg, req, trace.n_actors, trace.meta, eng)
     n_cyc = _n_cycles(req, cyc, obs.window_s)
     if max_cycles:
@@ -163,7 +179,7 @@ def extract_actor_features(cfg: Config, trace: Trace, max_cycles: int | None = N
 
 
 def extract_system_stats(
-    cfg: Config, trace: Trace, stabilized: pd.DataFrame, rf_revision: str, max_cycles: int | None = None
+    cfg: Config, trace: Trace, stabilized: pd.DataFrame, clf_revision: str, max_cycles: int | None = None
 ) -> pd.DataFrame:
     """Phase 7: 60 system statistics (with class mix) + aux target per active cycle.
 
@@ -171,11 +187,11 @@ def extract_system_stats(
         stabilized: rows ``(cycle_idx, actor_id, stab_class)`` — the stabilized
             Tier-2 class of each actor at the end of each cycle, produced by the
             RF + stabilizer over the Phase 4 actor features.
-        rf_revision: model-repo commit of the RF used (recorded in every row).
+        clf_revision: model-repo commit of the RF used (recorded in every row).
     """
     req = RequestArrays.from_frame(trace.events)
     cyc = int(cfg.cycle_ms * 1000)
-    eng = build_engine(cfg, req, "noop", trace.n_actors, trace.span_bytes, trace.spindles)
+    eng = build_engine(cfg, req, str(cfg.sim.scheduler), trace.n_actors, trace.span_bytes, trace.spindles)
     obs = Observer(cfg, req, trace.n_actors, trace.meta, eng)
     n_cyc = _n_cycles(req, cyc, obs.window_s)
     if max_cycles:
@@ -214,7 +230,7 @@ def extract_system_stats(
     df["is_holdout"] = is_holdout(cfg, trace.dataset, trace.name)
     df["dataset"] = trace.dataset
     df["trace_name"] = trace.name
-    df["rf_revision"] = rf_revision
+    df["clf_revision"] = clf_revision
     return df
 
 

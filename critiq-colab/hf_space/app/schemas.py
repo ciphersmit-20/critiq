@@ -6,16 +6,30 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from .critiq_models.feature_spec import ACTOR_FEATURES, FINGERPRINT_DIM, N_CLASSES, N_PRIORITIES, SYSTEM_STATS
+from .critiq_models.feature_spec import (
+    ACTOR_FEATURES,
+    FINGERPRINT_DIM,
+    N_CLASSES,
+    N_PRIORITIES,
+    SEQ_LEN,
+    SYSTEM_STATS,
+    TOKEN_FIELDS,
+)
 
 ActorVector = Annotated[list[float], Field(min_length=len(ACTOR_FEATURES), max_length=len(ACTOR_FEATURES))]
 SystemVector = Annotated[list[float], Field(min_length=len(SYSTEM_STATS), max_length=len(SYSTEM_STATS))]
 Fingerprint = Annotated[list[float], Field(min_length=FINGERPRINT_DIM, max_length=FINGERPRINT_DIM)]
+TokenRow = Annotated[list[int], Field(min_length=len(TOKEN_FIELDS), max_length=len(TOKEN_FIELDS))]
+TokenRows = Annotated[list[TokenRow], Field(max_length=SEQ_LEN)]
 
 
 class ActorIn(BaseModel):
+    """One actor: its 12 features and, for the Trace Transformer, its recent request tokens
+    (up to SEQ_LEN rows of [op, size, jump, gap] ids, oldest first)."""
+
     actor_id: int
     features: ActorVector
+    tokens: TokenRows | None = None
 
 
 class ClassifyRequest(BaseModel):

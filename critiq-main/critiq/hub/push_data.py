@@ -1,10 +1,12 @@
 """Push prepared data to the private Hugging Face dataset repo (spec Section 10.6).
 
 * ``--stage 1`` (before any training): actor features for every dataset (FIU rows
-  carry the team's class ``label``; MSR rows carry test-only ``rule_class``),
-  split definitions, ``feature_spec.json`` and the FIU process map.
-* ``--stage 2`` (after the RF is on the model repo): system statistics with class
-  mix + VAE aux targets, priority labels, and ``stage2.json`` with the RF revision.
+  carry the team's class ``label``; MSR rows carry ``rule_class``), the sampled
+  request-token ``sequences`` the Trace Transformer trains on, split definitions,
+  ``feature_spec.json`` and the FIU process map.
+* ``--stage 2`` (after the classifier is on the model repo): system statistics with
+  class mix + VAE aux targets, priority labels, and ``stage2.json`` with the
+  classifier revision.
 
 Every push stages files under ``data/hub_staging/stage<N>/``, writes a dataset
 card (row counts, splits, config hash, date) and uploads the folder. The token
@@ -28,6 +30,7 @@ from critiq.config import Config
 from critiq.inference.contract import feature_spec
 from critiq.labeling.behavior_rules import apply_rules
 from critiq.labeling.fiu_process_map import MAP, label_actor_features, load_process_map
+from critiq.labeling.sequences import build_sequences
 from critiq.reporting import write_json
 from critiq.schema import DATASETS
 from critiq.traces import holdout_traces, list_traces, load_trace, split_bounds_us
@@ -99,6 +102,7 @@ def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
     mapping = load_process_map(cfg) if source == "fiu_process_map" else None
     counts: dict[str, int] = {}
     rules = cfg.labeling.behavior_rules
+    train_ds = "fiu" if source == "fiu_process_map" else "msr"
     for ds in DATASETS:
         d = cfg.resolve_path("features") / ds
         files = sorted(d.glob("*_actor.parquet")) if d.is_dir() else []
@@ -114,11 +118,16 @@ def stage1(cfg: Config) -> tuple[Path, dict[str, int]]:
             dst.parent.mkdir(parents=True, exist_ok=True)
             df.to_parquet(dst, index=False)
             counts[f"actor_features/{ds}"] = counts.get(f"actor_features/{ds}", 0) + len(df)
+            if ds == train_ds:
+                seq = build_sequences(cfg, ds, f.name[: -len("_actor.parquet")], df)
+                dst = out / "sequences" / ds / f.name.replace("_actor.parquet", "_sequences.parquet")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                seq.to_parquet(dst, index=False)
+                counts[f"sequences/{ds}"] = counts.get(f"sequences/{ds}", 0) + len(seq)
     if not counts:
         raise FileNotFoundError("no actor features found; run `critiq features` first")
     write_json(_splits(cfg), out / "splits.json")
     write_json(feature_spec.as_dict(), out / "feature_spec.json")
-    train_ds = "fiu" if source == "fiu_process_map" else "msr"
     write_json({"label_source": source, "train_dataset": train_ds,
                 "holdout_traces": {ds: sorted(holdout_traces(cfg, ds)) for ds in DATASETS}},
                out / "label_source.json")
@@ -144,7 +153,7 @@ def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
         d = cfg.resolve_path("features") / ds
         for f in sorted(d.glob("*_system.parquet")) if d.is_dir() else []:
             df = pd.read_parquet(f)
-            revs.update(df["rf_revision"].astype(str).unique())
+            revs.update(df["clf_revision"].astype(str).unique())
             dst = out / "system_stats" / ds / f.name
             dst.parent.mkdir(parents=True, exist_ok=True)
             df.to_parquet(dst, index=False)
@@ -152,7 +161,7 @@ def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
     labels = cfg.resolve_path("labels") / "priority_labels.parquet"
     if labels.is_file():
         pl = pd.read_parquet(labels)
-        revs.update(pl["rf_revision"].astype(str).unique())
+        revs.update(pl["clf_revision"].astype(str).unique())
         (out / "priority_labels").mkdir()
         pl.to_parquet(out / "priority_labels" / "priority_labels.parquet", index=False)
         counts["priority_labels"] = len(pl)
@@ -162,11 +171,17 @@ def stage2(cfg: Config) -> tuple[Path, dict[str, int]]:
     if not counts:
         raise FileNotFoundError("no stage-2 data; run `critiq features --system` and `critiq labels priority` first")
     if len(revs) != 1:
-        raise RuntimeError(f"stage-2 files were built with different RF revisions: {sorted(revs)}")
-    rf_revision = revs.pop()
-    (out / "stage2.json").write_text(json.dumps({"rf_revision": rf_revision}, indent=2) + "\n", encoding="utf-8")
+        raise RuntimeError(f"stage-2 files were built with different classifier revisions: {sorted(revs)}")
+    clf_revision = revs.pop()
+    from critiq.hub.pull_models import current_models
+
+    present = (current_models(cfg) or {}).get("components", {})
+    classifier = "seq" if present.get("seq") else "rf"
+    (out / "stage2.json").write_text(
+        json.dumps({"clf_revision": clf_revision, "classifier": classifier}, indent=2) + "\n", encoding="utf-8")
     write_json(feature_spec.as_dict(), out / "feature_spec.json")
-    (out / "README.md").write_text(_card(cfg, 2, counts, f"\nRF revision used: `{rf_revision}`.\n"), encoding="utf-8")
+    (out / "README.md").write_text(
+        _card(cfg, 2, counts, f"\nClassifier (`{classifier}/`) revision used: `{clf_revision}`.\n"), encoding="utf-8")
     return out, counts
 
 

@@ -25,9 +25,9 @@ make research        # = critiq experiment all  +  critiq calc all
 
 | Name | Question | Arms |
 |---|---|---|
-| `main_comparison` | Is BFQ + CritiQ faster for latency-critical I/O than Linux-like schedulers? | noop, mq_deadline, kyber, bfq, bfq_static_rf, bfq_critiq |
-| `ablations` | Which components matter? | bfq, bfq_critiq, no_vae, plain_ae, single_window, no_guard, no_change_detector |
-| `robustness` | Is CritiQ ever worse than BFQ + 2%? | bfq vs bfq_critiq on 7 stress tests (cold start, unseen Alibaba, sudden shift, homogeneous, all-critical, complex mix) + simulator fidelity |
+| `main_comparison` | Is mq-deadline + CritiQ faster for latency-critical I/O than plain mq-deadline and the other Linux-like schedulers? | noop, kyber, bfq, mq_deadline, static_map, critiq |
+| `ablations` | Which components matter? | mq_deadline, critiq, no_vae, plain_ae, single_window, no_guard, no_change_detector, rf_classifier |
+| `robustness` | Is CritiQ ever worse than mq-deadline + 2%? | mq_deadline vs critiq on 7 stress tests (cold start, unseen Alibaba, sudden shift, homogeneous, all-critical, complex mix) + simulator fidelity |
 | `api_consistency` | Do the remote Space and hub_local make identical decisions? | remote vs hub_local, ≥ 500 cycles |
 
 Segments are taken from the **test period** (time-based split; Alibaba is a hold-out
@@ -39,11 +39,11 @@ skipped on re-runs (`--force` to redo). `--jobs N` runs segments in parallel.
 | Script | Output |
 |---|---|
 | `latency_stats.py` | `main_comparison`, `ablations`, `per_run_latency`: P50/P95/P99 per class, mean ± std, bootstrap 95% CI for P99 |
-| `significance.py` | `significance`: paired Wilcoxon signed-rank per segment vs BFQ, rank-biserial effect size |
+| `significance.py` | `significance`: paired Wilcoxon signed-rank per segment vs mq-deadline, rank-biserial effect size |
 | `fairness_throughput.py` | `fairness_throughput`: Jain's index, MB/s, IOPS, max wait per class |
 | `robustness_eval.py` | `robustness`, `robustness_segments`: pass/fail vs `eval.safety_tolerance` |
 | `overhead.py` | `overhead` (per-tier ms per cycle), `api_latency` (remote mode) |
-| `make_tables.py` | `rf_metrics`, `vae_quality`, `mlp_metrics` from the model reports |
+| `make_tables.py` | `classifier_metrics`, `rf_metrics`, `vae_quality`, `mlp_metrics` from the model reports |
 | `make_figures.py` | all 14 figures |
 | `make_summary.py` | `reports/SUMMARY.md` |
 

@@ -50,7 +50,7 @@ def test_run_all_offline_from_raw_msr(tmp_path) -> None:
     assert all(state[s]["done"] for s in state)
     assert state["check"]["traces"]["msr"] == 4
     snap = cfg.resolve_path("processed").parent / "training" / "snapshot"
-    for comp in ("rf", "vae", "vae_plain", "mlp"):
+    for comp in ("seq", "rf", "vae", "vae_plain", "mlp"):
         assert (snap / comp / "metrics.json").is_file(), comp
     rf = json.loads((snap / "rf" / "metrics.json").read_text())
     assert rf["label_source"] == "msr_behavior_rules" and rf["train_dataset"] == "msr"
@@ -58,7 +58,8 @@ def test_run_all_offline_from_raw_msr(tmp_path) -> None:
     summary = (research / "reports" / "SUMMARY.md").read_text(encoding="utf-8")
     assert "## Headline" in summary
     tables = research / "results" / "tables"
-    for t in ("main_comparison", "robustness", "rf_metrics", "vae_quality", "mlp_metrics", "overhead"):
+    for t in ("main_comparison", "robustness", "classifier_metrics", "rf_metrics", "vae_quality", "mlp_metrics",
+              "overhead"):
         assert (tables / f"{t}.csv").is_file(), t
     # re-running is a no-op: every stage is skipped
     assert cli_main(["--config", str(cfg_path), "run-all", "--offline", "--jobs", "1"]) == 0

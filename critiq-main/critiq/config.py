@@ -26,7 +26,7 @@ DEFAULT_CONFIG_PATH: Path = PROJECT_ROOT / "configs" / "default.yaml"
 
 REQUIRED_SECTIONS: tuple[str, ...] = (
     "seed", "cycle_ms", "huggingface", "paths", "parsing", "features", "classes",
-    "split", "stabilizer", "guard", "rf_only_map", "feedback", "sim", "cost", "labeling", "eval",
+    "split", "stabilizer", "guard", "class_map", "feedback", "sim", "cost", "labeling", "eval",
 )
 
 
@@ -190,11 +190,13 @@ def validate_config(data: Mapping[str, Any]) -> None:
     total = sum(float(split.get(k, 0)) for k in ("train", "val", "test"))
     check(math.isclose(total, 1.0, abs_tol=1e-9), f"split train+val+test must sum to 1 (got {total})")
 
-    rf_map = data["rf_only_map"]
-    check(set(rf_map) == {0, 1, 2, 3, 4}, "rf_only_map must have keys 0..4")
-    check(all(v in (0, 1, 2, 3) for v in rf_map.values()), "rf_only_map values must be priorities 0..3")
+    rf_map = data["class_map"]
+    check(set(rf_map) == {0, 1, 2, 3, 4}, "class_map must have keys 0..4")
+    check(all(v in (0, 1, 2, 3) for v in rf_map.values()), "class_map values must be priorities 0..3")
 
     check(data["sim"].get("device_profile") in ("hdd", "ssd"), "sim.device_profile must be hdd|ssd")
+    check(data["sim"].get("scheduler") in ("mq_deadline", "bfq", "priority"),
+          "sim.scheduler must be a priority-aware scheduler: mq_deadline|bfq|priority")
 
     weights = data["cost"].get("class_weights", {})
     check(set(weights) == {0, 1, 2, 3, 4}, "cost.class_weights must have keys 0..4")

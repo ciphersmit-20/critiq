@@ -1,11 +1,11 @@
 """Priority labels for the policy MLP by counterfactual simulation (spec Section 10.5).
 
-Requires the trained RF (classes come from :func:`classify_actor_table`).
+Requires the trained classifier (classes come from :func:`classify_actor_table`).
 
 For sampled ``(cycle, actor)`` pairs from the train/val periods of FIU and MSR:
 
-1. Replay the trace with **BFQ**, every actor at ``rf_only_map[stabilized class]``
-   (the RF-ONLY policy). At the end of the sampled cycle, snapshot the simulator.
+1. Replay the trace with ``sim.scheduler``, every actor at ``class_map[stabilized class]``
+   (the CLASS-ONLY policy). At the end of the sampled cycle, snapshot the simulator.
 2. For each ``p`` in P0..P3, give the target actor ``p`` (others unchanged) and
    simulate ``horizon_cycles`` ahead; also simulate a reference with **all**
    actors at P2. Requests arriving inside the horizon are followed until they
@@ -15,13 +15,14 @@ For sampled ``(cycle, actor)`` pairs from the train/val periods of FIU and MSR:
 4. Label = argmin cost; ties go to the **less aggressive** (higher-numbered) priority.
 
 Each label row also stores the cycle's 60 system statistics and the actor's
-raw RF class and confidence, i.e. exactly the MLP inputs used at runtime.
+raw class and confidence, i.e. exactly the MLP inputs used at runtime.
 Traces are processed in parallel with joblib; sampling is seeded.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from typing import Any
 
@@ -82,34 +83,50 @@ def _run_branch(eng: Engine, snap: Any, prios: dict[int, int], t_start: int, t_h
         eng.advance_to(t)
 
 
-def label_trace(cfg: Config, dataset: str, name: str,
-                classes: pd.DataFrame, system: pd.DataFrame, pairs: pd.DataFrame, rf_revision: str) -> pd.DataFrame:
+NUMERIC_COLUMNS = ["ts_us", "actor_id", "op", "offset_bytes", "size_bytes"]
+MAX_LABEL_WORKERS = 3  # each worker holds one whole trace in memory
+
+
+def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_path: str,
+                pairs: pd.DataFrame, clf_revision: str) -> pd.DataFrame:
     """Label the sampled ``pairs`` (cycle_idx, actor_id) of one trace. Runs in a worker process."""
     cyc = int(cfg.cycle_ms * 1000)
     H = int(cfg.cost.horizon_cycles)
     weights = {int(k): float(v) for k, v in cfg.cost.class_weights.items()}
     penalty = float(cfg.cost.starvation_penalty)
     max_wait_us = float(cfg.feedback.max_wait_ms) * 1000
-    rf_map = {int(k): int(v) for k, v in cfg.rf_only_map.items()}
+    class_map = {int(k): int(v) for k, v in cfg.class_map.items()}
 
-    tr = load_trace(cfg, dataset, name)
-    req = RequestArrays.from_frame(tr.events)
-    eng = build_engine(cfg, req, "bfq", tr.n_actors, tr.span_bytes, tr.spindles)
-    by_cycle = {int(c): g for c, g in classes.groupby("cycle_idx", sort=True)}
-    sys_by_cycle = system.set_index("cycle_idx")
     targets = {int(c): g["actor_id"].astype(int).tolist() for c, g in pairs.groupby("cycle_idx")}
-    rows: list[dict[str, Any]] = []
-    stab_prio = np.full(tr.n_actors, 2, dtype=np.int8)
+    last_target = max(targets) if targets else -1
+    classes = pd.read_parquet(classes_path, columns=["cycle_idx", "actor_id", "clf_class", "clf_confidence",
+                                                     "stab_class"])
+    classes = classes[classes["cycle_idx"] <= last_target]
+    c_cycle = classes["cycle_idx"].to_numpy(np.int64)
+    c_actor = classes["actor_id"].to_numpy(np.int64)
+    c_stab = classes["stab_class"].to_numpy(np.int64)
+    c_raw = classes["clf_class"].to_numpy(np.int64)
+    c_conf = classes["clf_confidence"].to_numpy(np.float64)
+    starts = np.r_[0, np.flatnonzero(np.diff(c_cycle)) + 1] if len(c_cycle) else np.empty(0, np.int64)
+    ends = np.r_[starts[1:], len(c_cycle)] if len(c_cycle) else np.empty(0, np.int64)
+    span = {int(c_cycle[lo]): (int(lo), int(hi)) for lo, hi in zip(starts, ends, strict=True)}
+    system = pd.read_parquet(system_path, columns=["cycle_idx", "split", *SYSTEM_STATS])
+    sys_by_cycle = system[system["cycle_idx"].isin(list(targets))].set_index("cycle_idx")
+    del system, classes
 
-    for c in sorted(set(by_cycle) | set(targets)):
+    tr = load_trace(cfg, dataset, name, columns=NUMERIC_COLUMNS)
+    req = RequestArrays.from_frame(tr.events)
+    eng = build_engine(cfg, req, str(cfg.sim.scheduler), tr.n_actors, tr.span_bytes, tr.spindles)
+    tr.events = tr.events.iloc[:0]  # the engine holds the arrays; drop the frame
+    rows: list[dict[str, Any]] = []
+
+    for c in sorted(set(span) | set(targets)):
         t_end = (c + 1) * cyc
         eng.advance_to(t_end)
-        g = by_cycle.get(c)
-        if g is not None:
-            for a, k in zip(g["actor_id"].to_numpy(), g["stab_class"].to_numpy(), strict=True):
-                eng.set_class(int(a), int(k))
-                stab_prio[int(a)] = rf_map[int(k)]
-                eng.set_priority(int(a), int(stab_prio[int(a)]))
+        lo_c, hi_c = span.get(c, (0, 0))
+        for j in range(lo_c, hi_c):
+            eng.set_class(int(c_actor[j]), int(c_stab[j]))
+            eng.set_priority(int(c_actor[j]), class_map[int(c_stab[j])])
         if c not in targets or c not in sys_by_cycle.index:
             continue
         snap = eng.snapshot()
@@ -118,7 +135,7 @@ def label_trace(cfg: Config, dataset: str, name: str,
         all_p2 = {a: 2 for a in range(tr.n_actors)}
         _run_branch(eng, snap, all_p2, t_end, t_end + H * cyc, cyc, lo, hi)
         _, ref = branch_cost(eng, lo, hi, weights, {}, penalty, max_wait_us)
-        info = g.set_index("actor_id") if g is not None else None
+        info = {int(c_actor[j]): j for j in range(lo_c, hi_c)}
         for a in targets[c]:
             costs = []
             for p in range(4):
@@ -127,15 +144,16 @@ def label_trace(cfg: Config, dataset: str, name: str,
             costs_arr = np.asarray(costs)
             best = float(costs_arr.min())
             tied = np.flatnonzero(np.isclose(costs_arr, best, rtol=TIE_RTOL, atol=1e-12))
+            j = info.get(a)
             row: dict[str, Any] = {
                 "dataset": dataset, "trace_name": name, "cycle_idx": c, "actor_id": a,
                 "split": sys_by_cycle.at[c, "split"],
-                "rf_class": int(info.at[a, "rf_class"]) if info is not None and a in info.index else -1,
-                "rf_confidence": float(info.at[a, "rf_confidence"]) if info is not None and a in info.index else 0.0,
-                "stab_class": int(info.at[a, "stab_class"]) if info is not None and a in info.index else -1,
+                "clf_class": int(c_raw[j]) if j is not None else -1,
+                "clf_confidence": float(c_conf[j]) if j is not None else 0.0,
+                "stab_class": int(c_stab[j]) if j is not None else -1,
                 **{f"cost_p{p}": costs[p] for p in range(4)},
                 "label": int(tied.max()), "tie": bool(len(tied) > 1), "n_horizon_requests": hi - lo,
-                "rf_revision": rf_revision,
+                "clf_revision": clf_revision,
             }
             row.update({s: float(sys_by_cycle.at[c, s]) for s in SYSTEM_STATS})
             rows.append(row)
@@ -144,10 +162,15 @@ def label_trace(cfg: Config, dataset: str, name: str,
     return pd.DataFrame(rows)
 
 
-def sample_pairs(cfg: Config, tables: dict[tuple[str, str], tuple[pd.DataFrame, pd.DataFrame]]) -> dict:
-    """Allocate ``cost.label_pairs`` over traces in proportion to eligible pairs; seeded."""
+def sample_pairs(cfg: Config, tables: dict[tuple[str, str], tuple[str, str]]) -> dict:
+    """Allocate ``cost.label_pairs`` over traces in proportion to eligible pairs; seeded.
+
+    ``tables`` maps ``(dataset, trace)`` to the paths of its class table and system table.
+    """
     eligible: dict[tuple[str, str], pd.DataFrame] = {}
-    for key, (classes, system) in tables.items():
+    for key, (classes_path, system_path) in tables.items():
+        system = pd.read_parquet(system_path, columns=["cycle_idx", "window_full", "split"])
+        classes = pd.read_parquet(classes_path, columns=["cycle_idx", "actor_id"])
         ok_cycles = system.loc[system["window_full"] & system["split"].isin(["train", "val"]), "cycle_idx"]
         e = classes.loc[classes["cycle_idx"].isin(ok_cycles), ["cycle_idx", "actor_id"]]
         if len(e):
@@ -163,18 +186,42 @@ def sample_pairs(cfg: Config, tables: dict[tuple[str, str], tuple[pd.DataFrame, 
     return out
 
 
+def _label_part(cfg: Config, dataset: str, name: str, classes_path: str, system_path: str,
+                pairs: pd.DataFrame, clf_revision: str) -> str:
+    """Label one trace unless an up-to-date part file exists; returns the part path."""
+    parts = cfg.resolve_path("labels") / "parts"
+    parts.mkdir(parents=True, exist_ok=True)
+    out, tag = parts / f"{dataset}__{name}.parquet", parts / f"{dataset}__{name}.json"
+    stamp = {"clf_revision": clf_revision, "config_hash": cfg.hash(), "n_pairs": int(len(pairs)),
+             "pairs_hash": hashlib.sha256(pairs.to_csv(index=False).encode()).hexdigest()[:16]}
+    if out.is_file() and tag.is_file() and json.loads(tag.read_text(encoding="utf-8")) == stamp:
+        logger.info("%s/%s: priority labels up to date", dataset, name)
+        return str(out)
+    df = label_trace(cfg, dataset, name, classes_path, system_path, pairs, clf_revision)
+    df.to_parquet(out, index=False)
+    write_json(stamp, tag)
+    return str(out)
+
+
 def build_priority_labels(
-    cfg: Config, tables: dict[tuple[str, str], tuple[pd.DataFrame, pd.DataFrame]], rf_revision: str,
-    n_jobs: int = -1,
+    cfg: Config, tables: dict[tuple[str, str], tuple[str, str]], clf_revision: str, n_jobs: int = -1,
 ) -> pd.DataFrame:
-    """Label sampled pairs across traces; writes ``priority_labels.parquet`` and a report."""
+    """Label sampled pairs across traces; writes ``priority_labels.parquet`` and a report.
+
+    Traces are labelled in parallel (at most ``MAX_LABEL_WORKERS`` at once: each
+    worker holds a whole trace). A trace already labelled with the same
+    classifier revision, config and sampled pairs is not redone.
+    """
     pairs = sample_pairs(cfg, tables)
     jobs = [
-        delayed(label_trace)(cfg, ds, name, tables[(ds, name)][0], tables[(ds, name)][1],
-                             p, rf_revision)
+        delayed(_label_part)(cfg, ds, name, tables[(ds, name)][0], tables[(ds, name)][1], p, clf_revision)
         for (ds, name), p in pairs.items() if len(p)
     ]
-    parts = Parallel(n_jobs=n_jobs)(jobs) if jobs else []
+    workers = 1 if n_jobs == 1 else min(MAX_LABEL_WORKERS, len(jobs) or 1,
+                                        n_jobs if n_jobs > 0 else MAX_LABEL_WORKERS)
+    paths = Parallel(n_jobs=workers)(jobs) if jobs else []
+    parts = [pd.read_parquet(p) for p in paths]
+    parts = [x for x in parts if len(x)]
     df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     out_dir = cfg.resolve_path("labels")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -191,12 +238,12 @@ def label_report(df: pd.DataFrame) -> dict[str, Any]:
     dist = df["label"].value_counts(normalize=True).sort_index()
     by_cls = {
         CLASSES[int(c)] if c >= 0 else "unknown": g["label"].value_counts(normalize=True).sort_index().to_dict()
-        for c, g in df.groupby("rf_class")
+        for c, g in df.groupby("clf_class")
     }
     return {
         "n": len(df),
         "label_distribution": {f"P{int(k)}": float(v) for k, v in dist.items()},
         "tie_rate": float(df["tie"].mean()),
-        "by_rf_class": {k: {f"P{int(p)}": float(v) for p, v in d.items()} for k, d in by_cls.items()},
+        "by_clf_class": {k: {f"P{int(p)}": float(v) for p, v in d.items()} for k, d in by_cls.items()},
         "per_trace": df.groupby(["dataset", "trace_name"]).size().rename("n").reset_index().to_dict("records"),
     }

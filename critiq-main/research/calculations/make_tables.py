@@ -17,7 +17,8 @@ from _common import get_cfg, log, tables_dir  # noqa: E402
 
 from critiq.reporting import write_table  # noqa: E402
 
-REQUIRED = ("main_comparison", "ablations", "robustness", "calibration", "rf_metrics", "vae_quality",
+REQUIRED = ("main_comparison", "ablations", "robustness", "calibration", "classifier_metrics", "rf_metrics",
+            "vae_quality",
             "mlp_metrics", "overhead", "api_consistency")
 
 
@@ -29,6 +30,34 @@ def load(cfg, comp: str) -> dict | None:  # noqa: ANN001
 def main() -> int:
     cfg = get_cfg()
     out = tables_dir(cfg)
+    seq = load(cfg, "seq")
+    if seq:
+        tg = seq.get("targets", {})
+        pre, base = seq.get("pretraining") or {}, seq.get("rf_baseline") or {}
+        rows = [
+            {"metric": "macro_f1 (test)", "value": seq.get("macro_f1"), "target": tg.get("macro_f1")},
+            {"metric": "latency_critical_recall", "value": seq.get("latency_critical_recall"),
+             "target": tg.get("latency_critical_recall")},
+            {"metric": "macro_f1 on held-out traces", "value": seq.get("macro_f1_holdout_traces"), "target": None},
+            {"metric": "linear probe on frozen pre-trained model (val macro_f1)",
+             "value": seq.get("linear_probe_val_macro_f1"), "target": None},
+            {"metric": "without pre-training (test macro_f1)",
+             "value": (seq.get("no_pretraining") or {}).get("test_macro_f1"), "target": None},
+            {"metric": "next-request loss, nats (model)", "value": pre.get("val_next_request_loss_nats"),
+             "target": None},
+            {"metric": "next-request loss, nats (most-common-value guess)",
+             "value": pre.get("most_common_guess_loss_nats"), "target": None},
+            {"metric": "Random Forest baseline macro_f1 (test)", "value": base.get("macro_f1"), "target": None},
+            {"metric": "agreement with Random Forest (test rows)", "value": base.get("agreement_with_transformer"),
+             "target": None},
+            {"metric": "parameters", "value": seq.get("parameters"), "target": None},
+            {"metric": "inference_ms_500_actors", "value": seq.get("inference_ms_500_actors"), "target": None},
+        ]
+        for cls, v in (seq.get("per_class") or {}).items():
+            rows.append({"metric": f"{cls} precision/recall/F1",
+                         "value": f"{v['precision']:.3f} / {v['recall']:.3f} / {v['f1-score']:.3f}", "target": None})
+        write_table(pd.DataFrame(rows), out, "classifier_metrics",
+                    title=f"Trace Transformer classifier ({seq.get('train_dataset', '')} test period)")
     rf = load(cfg, "rf")
     if rf:
         tg = rf.get("targets", {})
@@ -40,7 +69,8 @@ def main() -> int:
         for cls, v in (rf.get("per_class") or {}).items():
             rows.append({"metric": f"{cls} precision/recall/F1",
                          "value": f"{v['precision']:.3f} / {v['recall']:.3f} / {v['f1-score']:.3f}", "target": None})
-        write_table(pd.DataFrame(rows), out, "rf_metrics", title="Random Forest (FIU test period)")
+        write_table(pd.DataFrame(rows), out, "rf_metrics",
+                    title=f"Random Forest baseline classifier ({rf.get('train_dataset', '')} test period)")
     vrows = []
     for comp in ("vae", "vae_plain"):
         v = load(cfg, comp)

@@ -42,10 +42,11 @@ class InferenceUnavailable(RuntimeError):
 
 @dataclass
 class ActorFeatures:
-    """One actor's 12 Tier-1 features for the current cycle."""
+    """One actor's Tier-1 output for the current cycle."""
 
     actor_id: int
     features: np.ndarray  # shape (12,), order = ACTOR_FEATURES
+    tokens: np.ndarray | None = None  # shape (SEQ_LEN, 4): the Trace Transformer's input
 
 
 @dataclass
@@ -151,4 +152,5 @@ def spec_from_dict(d: dict[str, Any]) -> ModelSpec:
 
 def actors_payload(actors: list[ActorFeatures]) -> list[dict[str, Any]]:
     """JSON shape of the actor list sent to the API / ModelBundle."""
-    return [{"actor_id": int(a.actor_id), "features": [float(v) for v in a.features]} for a in actors]
+    return [{"actor_id": int(a.actor_id), "features": [float(v) for v in a.features],
+             "tokens": None if a.tokens is None else np.asarray(a.tokens).astype(int).tolist()} for a in actors]

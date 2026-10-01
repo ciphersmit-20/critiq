@@ -54,8 +54,12 @@ def make_processed_trace(
     (d / f"{name}_meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
 
-def make_models(root: Path, seed: int = 0, with_vae: bool = True, with_mlp: bool = True) -> Path:
-    """Tiny RF (fit on synthetic rows) + untrained VAE/MLP saved in model-repo layout."""
+def make_models(root: Path, seed: int = 0, with_vae: bool = True, with_mlp: bool = True,
+                with_seq: bool = False) -> Path:
+    """Tiny RF (fit on synthetic rows) + untrained VAE/MLP saved in model-repo layout.
+
+    ``with_seq`` adds an untrained Trace Transformer (``seq/``), which then becomes the classifier.
+    """
     from sklearn.ensemble import RandomForestClassifier
 
     seed_everything(seed)
@@ -70,6 +74,13 @@ def make_models(root: Path, seed: int = 0, with_vae: bool = True, with_mlp: bool
                    "feature_importance": dict(zip(ACTOR_FEATURES, rf.feature_importances_.tolist(), strict=True)),
                    "targets": {"macro_f1": 0.85, "latency_critical_recall": 0.9},
                    "targets_missed": ["macro_f1", "latency_critical_recall"]}, root / "rf" / "metrics.json")
+    if with_seq:
+        from critiq.inference._vendor.critiq_models.architectures import TraceTransformer
+        from critiq.inference.contract import feature_spec as fs
+
+        mio.save_torch(TraceTransformer(d_model=16, n_heads=2, n_layers=1, d_ff=32, dropout=0.0), root / "seq",
+                       {"seq_len": fs.SEQ_LEN, "d_model": 16, "n_heads": 2, "n_layers": 1, "d_ff": 32,
+                        "dropout": 0.0, "vocab": list(fs.TOKEN_VOCAB), "tokens": fs.token_spec()})
     if with_vae:
         for sub in ("vae", "vae_plain"):
             vae = BetaVAE()

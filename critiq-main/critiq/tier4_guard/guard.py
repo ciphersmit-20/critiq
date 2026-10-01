@@ -1,20 +1,20 @@
-"""Tier 4 Guard: choose FULL / RF_ONLY / BYPASS every cycle (spec Section 12).
+"""Tier 4 Guard: choose FULL / CLASS_ONLY / BYPASS every cycle (spec Section 12).
 
 Rules, checked in order (the first that applies sets the *target* mode):
 
 1. no model available at all                         → BYPASS
-2. fewer than ``cold_start_requests`` seen             → RF_ONLY (cold start)
-3. Page-Hinkley alarm on iops / mean size / read share → RF_ONLY for
+2. fewer than ``cold_start_requests`` seen             → CLASS_ONLY (cold start)
+3. Page-Hinkley alarm on iops / mean size / read share → CLASS_ONLY for
    ``change_rf_only_cycles`` cycles, and the Observer's windows are flushed
 4. class entropy < ``entropy_bypass_bits`` for ``entropy_bypass_cycles`` cycles → BYPASS
-5. inference unavailable but the RF still answers      → RF_ONLY
-6. fingerprint not ready / not available               → RF_ONLY
+5. inference unavailable but the RF still answers      → CLASS_ONLY
+6. fingerprint not ready / not available               → CLASS_ONLY
 7. out-of-distribution fingerprint                     → BYPASS if mean RF
-   confidence < ``low_confidence``, else RF_ONLY
-8. no MLP priorities available                         → RF_ONLY
+   confidence < ``low_confidence``, else CLASS_ONLY
+8. no MLP priorities available                         → CLASS_ONLY
 9. otherwise                                           → FULL
 
-Hysteresis: moving to a *more aggressive* mode (BYPASS → RF_ONLY → FULL) needs
+Hysteresis: moving to a *more aggressive* mode (BYPASS → CLASS_ONLY → FULL) needs
 the target for ``hysteresis_cycles`` consecutive cycles; moving to a less
 aggressive mode is immediate.
 
@@ -42,7 +42,7 @@ class Mode(IntEnum):
     """Ordered by aggressiveness."""
 
     BYPASS = 0
-    RF_ONLY = 1
+    CLASS_ONLY = 1
     FULL = 2
 
 
@@ -89,7 +89,7 @@ class Guard:
             if change_detector else None
         self.enabled = enabled
         self.force_mode = force_mode
-        self.mode = Mode.RF_ONLY
+        self.mode = Mode.CLASS_ONLY
         self.low_entropy_streak = 0
         self.hold = 0
         self.pending: Mode | None = None
@@ -104,32 +104,32 @@ class Guard:
             ok = x.has_policy and x.fingerprint.ready
             if ok:
                 return Mode.FULL, "guard disabled", False, ()
-            return Mode.RF_ONLY, "guard disabled; no policy", False, ()
+            return Mode.CLASS_ONLY, "guard disabled; no policy", False, ()
         fired: tuple[str, ...] = ()
         if self.detector is not None:
             fired = tuple(self.detector.update(x.signals))
         if x.n_actors > 0:
             self.low_entropy_streak = self.low_entropy_streak + 1 if x.entropy_bits < self.entropy_bits else 0
         if x.n_seen < self.cold_start:
-            return Mode.RF_ONLY, "cold start", False, fired
+            return Mode.CLASS_ONLY, "cold start", False, fired
         if fired:
             self.hold = self.hold_cycles
-            return Mode.RF_ONLY, f"change detected ({', '.join(fired)})", True, fired
+            return Mode.CLASS_ONLY, f"change detected ({', '.join(fired)})", True, fired
         if self.hold > 0:
             self.hold -= 1
-            return Mode.RF_ONLY, "post-change hold", False, fired
+            return Mode.CLASS_ONLY, "post-change hold", False, fired
         if self.low_entropy_streak >= self.entropy_cycles:
             return Mode.BYPASS, "homogeneous workload (low class entropy)", False, fired
         if not x.inference_ok:
-            return Mode.RF_ONLY, "inference unavailable; local RF", False, fired
+            return Mode.CLASS_ONLY, "inference unavailable; local RF", False, fired
         if not x.fingerprint.ready:
-            return Mode.RF_ONLY, f"fingerprint {x.fingerprint.state}", False, fired
+            return Mode.CLASS_ONLY, f"fingerprint {x.fingerprint.state}", False, fired
         if x.fingerprint.ood:
             if x.mean_confidence < self.low_conf:
                 return Mode.BYPASS, "out-of-distribution and low RF confidence", False, fired
-            return Mode.RF_ONLY, "out-of-distribution", False, fired
+            return Mode.CLASS_ONLY, "out-of-distribution", False, fired
         if not x.has_policy:
-            return Mode.RF_ONLY, "no policy output", False, fired
+            return Mode.CLASS_ONLY, "no policy output", False, fired
         return Mode.FULL, "in distribution", False, fired
 
     def step(self, x: GuardInputs) -> GuardDecision:

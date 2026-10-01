@@ -27,8 +27,8 @@ from critiq.inference.contract import CLASSES, PRIORITIES  # noqa: E402
 
 plt.rcParams.update({"font.family": "serif", "font.size": 9, "axes.grid": True, "grid.alpha": 0.3,
                      "savefig.dpi": 300, "figure.dpi": 100})
-ARM_ORDER = ["noop", "mq_deadline", "kyber", "bfq", "bfq_static_rf", "bfq_critiq"]
-MODE_Y = {"BYPASS": 0, "RF_ONLY": 1, "FULL": 2}
+ARM_ORDER = ["noop", "kyber", "bfq", "mq_deadline", "static_map", "critiq"]
+MODE_Y = {"BYPASS": 0, "CLASS_ONLY": 1, "FULL": 2}
 
 
 def save(fig, out: Path, name: str) -> None:  # noqa: ANN001
@@ -83,6 +83,10 @@ def fig_confusion(cm: list, labels: list[str], title: str, out: Path, name: str)
 
 
 def fig_models(cfg, out) -> None:  # noqa: ANN001
+    seq = report(cfg, "seq")
+    if seq and "confusion_matrix" in seq:
+        fig_confusion(seq["confusion_matrix"], [c.replace("_", " ") for c in CLASSES],
+                      "Trace Transformer confusion matrix", out, "classifier_confusion_matrix")
     rf = report(cfg, "rf")
     if rf and "confusion_matrix" in rf and "feature_importance" in rf:
         fig_confusion(rf["confusion_matrix"], [c.replace("_", " ") for c in CLASSES], "RF confusion matrix", out,
@@ -207,7 +211,7 @@ def fig_robustness(cfg, out) -> None:  # noqa: ANN001
                    c=np.where(g["pass"], "#55a868", "#c44e52"), s=12)
     ax.axhline(1 + float(cfg.eval.safety_tolerance), color="k", ls="--", lw=0.8, label="safety limit")
     ax.set_xticks(range(len(tests)), [n.replace("_", "\n") for n in tests])
-    ax.set(ylabel="CritiQ P99 / BFQ P99", title="Robustness")
+    ax.set(ylabel="CritiQ P99 / mq-deadline P99", title="Robustness")
     ax.legend(fontsize=6)
     save(fig, out, "robustness_summary")
 

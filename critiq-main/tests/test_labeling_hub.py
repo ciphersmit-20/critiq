@@ -109,19 +109,19 @@ def test_stage2_pipeline_with_tiny_models(small_cfg, tmp_path) -> None:
     cfg = small_cfg
     _prepare(cfg, tmp_path)
     info = pull_models(cfg, from_dir=make_models(tmp_path / "snapshot"))
-    assert info["components"] == {"rf": True, "vae": True, "vae_plain": True, "mlp": True}
+    assert info["components"] == {"seq": False, "rf": True, "vae": True, "vae_plain": True, "mlp": True}
     assert current_models(cfg)["commit"] == "local:snapshot"
     assert (cfg.resolve_path("research") / "results" / "model_reports" / "rf_metrics.json").is_file()
 
     client = HubLocalClient(cfg)
     summary = prepare_stage2(cfg, client, n_jobs=1)
-    assert summary["rf_revision"] == "local:snapshot"
+    assert summary["clf_revision"] == "local:snapshot"
     feats = cfg.resolve_path("features")
     sys_df = pd.read_parquet(feats / "msr" / "m1_system.parquet")
     assert list(sys_df.columns[4:64]) == list(SYSTEM_STATS)
-    assert (sys_df["rf_revision"] == "local:snapshot").all()
+    assert (sys_df["clf_revision"] == "local:snapshot").all()
     cls_df = pd.read_parquet(feats / "fiu" / "f1_classes.parquet")
-    assert {"rf_class", "rf_confidence", "stab_class"} <= set(cls_df.columns)
+    assert {"clf_class", "clf_confidence", "stab_class"} <= set(cls_df.columns)
 
     labels = pd.read_parquet(cfg.resolve_path("labels") / "priority_labels.parquet")
     assert 0 < len(labels) <= 13
@@ -143,7 +143,7 @@ def test_stage2_pipeline_with_tiny_models(small_cfg, tmp_path) -> None:
     res = push_data(cfg, 2, dry_run=True)
     assert res["counts"]["priority_labels"] == len(labels)
     stage2 = cfg.resolve_path("processed").parent / "hub_staging" / "stage2"
-    assert json.loads((stage2 / "stage2.json").read_text())["rf_revision"] == "local:snapshot"
+    assert json.loads((stage2 / "stage2.json").read_text())["clf_revision"] == "local:snapshot"
 
     report = host_sanity_report(pd.read_parquet(feats / "msr" / "m1_actor.parquet"), cfg.labeling.behavior_rules)
     assert len(report) == 5
