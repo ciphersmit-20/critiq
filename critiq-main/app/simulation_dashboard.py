@@ -212,7 +212,7 @@ else:
 
 
 # -------------------------------------------------------------- comparison
-def comparison(results: dict[str, Any]) -> None:
+def comparison(results: dict[str, Any], key: str) -> None:
     pcts = list(cfg.eval.percentiles)
     tabs = []
     for name, res in results.items():
@@ -222,7 +222,8 @@ def comparison(results: dict[str, Any]) -> None:
     pc = pd.concat(tabs, ignore_index=True)
     a, b = st.columns(2)
     a.plotly_chart(px.bar(pc[pc["class"] != "all"], x="class", y="p99_ms", color="scheduler", barmode="group",
-                          title="P99 latency by class", labels={"p99_ms": "P99 (ms)"}), use_container_width=True)
+                          title="P99 latency by class", labels={"p99_ms": "P99 (ms)"}), use_container_width=True,
+                   key=f"{key}_p99")
     fig = go.Figure()
     for name, res in results.items():
         x, y = latency_cdf(res.requests, cls=0)
@@ -233,16 +234,17 @@ def comparison(results: dict[str, Any]) -> None:
     if not fig.data:
         fig.add_annotation(text="no latency-critical requests in this segment", showarrow=False,
                            xref="paper", yref="paper", x=0.5, y=0.5)
-    b.plotly_chart(fig, use_container_width=True)
+    b.plotly_chart(fig, use_container_width=True, key=f"{key}_cdf")
     summ = pd.DataFrame([{"scheduler": n, **throughput(r.requests), "jain": fairness(r.requests)}
                          for n, r in results.items()])
     c, d = st.columns(2)
-    c.plotly_chart(px.bar(summ, x="scheduler", y="mb_s", title="Throughput (MB/s)"), use_container_width=True)
+    c.plotly_chart(px.bar(summ, x="scheduler", y="mb_s", title="Throughput (MB/s)"), use_container_width=True,
+                   key=f"{key}_mbs")
     d.plotly_chart(px.bar(summ, x="scheduler", y="jain", title="Jain's fairness index", range_y=[0, 1]),
-                   use_container_width=True)
+                   use_container_width=True, key=f"{key}_jain")
 
 
-def guard_timeline(cycles: pd.DataFrame) -> None:
+def guard_timeline(cycles: pd.DataFrame, key: str) -> None:
     if cycles.empty:
         st.caption("No cycle records (baseline run).")
         return
@@ -250,16 +252,16 @@ def guard_timeline(cycles: pd.DataFrame) -> None:
                      hover_data=["reason"], height=260,
                      category_orders={"mode": ["FULL", "RF_ONLY", "BYPASS"]})
     fig.update_traces(marker=dict(size=5, symbol="line-ns-open"))
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True, key=f"{key}_guard")
     share = cycles["mode"].value_counts(normalize=True).rename("share").reset_index()
     st.caption(" · ".join(f"{r['mode']}: {r['share']:.0%}" for _, r in share.iterrows()))
 
 
 if sim:
     st.subheader("Comparison")
-    comparison(sim["results"])
+    comparison(sim["results"], key="live")
     st.subheader("Guard timeline")
-    guard_timeline(sim["results"]["bfq + CritiQ"].cycles)
+    guard_timeline(sim["results"]["bfq + CritiQ"].cycles, key="live")
 
 # ----------------------------------------------------------- saved runs
 st.subheader("Saved research runs")
@@ -273,9 +275,9 @@ else:
     picked = st.multiselect("Runs", sub["run_id"].tolist(), default=sub["run_id"].tolist()[:2])
     if picked:
         loaded = {rid: load_run(Path(sub.loc[sub["run_id"] == rid, "path"].iloc[0])) for rid in picked}
-        comparison(loaded)
+        comparison(loaded, key="saved")
         critiq_runs = [r for r in loaded.values() if not r.cycles.empty]
         if critiq_runs:
             st.markdown("**Guard timeline (first CritiQ run selected)**")
-            guard_timeline(critiq_runs[0].cycles)
+            guard_timeline(critiq_runs[0].cycles, key="saved")
         st.dataframe(pd.DataFrame([r.meta for r in loaded.values()]), use_container_width=True, hide_index=True)
