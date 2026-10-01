@@ -2,9 +2,9 @@ seed: 42
 cycle_ms: 500
 
 huggingface:
-  dataset_repo: spinaprinceps/critiq-v2-data      # private
-  model_repo: spinaprinceps/critiq-v2-models
-  space_url: https://spinaprinceps-critiq-v2-api.hf.space
+  dataset_repo: CipherSmit/critiq-v2-data      # private
+  model_repo: CipherSmit/critiq-v2-models
+  space_url: https://ciphersmit-critiq-v2-api.hf.space
   model_revision: main                             # pin a commit hash for final experiments
   inference_mode: hub_local                        # remote | hub_local
   request_timeout_s: 10

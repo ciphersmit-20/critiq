@@ -30,9 +30,9 @@ fix, then `run-all --restart-from <stage>`.
   largely re-learn the rules; SUMMARY.md states this as a limitation automatically).
 * **Hold-out:** `split.holdout_traces: {msr: auto}` holds out ~20% of MSR servers (seeded) as
   test-only; robustness test `unseen_hosts` uses them (unseen_alibaba is skipped without Alibaba).
-* **Hugging Face account: `spinaprinceps`** — repos `spinaprinceps/critiq-v2-data` (private),
-  `spinaprinceps/critiq-v2-models`, Space `spinaprinceps/critiq-v2-api`
-  (https://spinaprinceps-critiq-v2-api.hf.space). Already set in `configs/default.yaml`,
+* **Hugging Face account: `CipherSmit`** — repos `CipherSmit/critiq-v2-data` (private),
+  `CipherSmit/critiq-v2-models`, Space `CipherSmit/critiq-v2-api`
+  (https://ciphersmit-critiq-v2-api.hf.space). Already set in `configs/default.yaml`,
   `HUGGINGFACE.md` and the notebooks.
 * BYPASS = everyone back to P2 (plain BFQ); MLP input uses the RF's raw class/confidence;
   all schedulers are compared on the same reference class tags; seeds pick segment starts.

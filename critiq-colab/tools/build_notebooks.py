@@ -161,8 +161,8 @@ def update_model_card():
     print("model card updated" + (" (dry run, local only)" if CONFIG["dry_run"] else ""))
 '''
 
-COMMON_CONFIG = '''    "dataset_repo": "spinaprinceps/critiq-v2-data",
-    "model_repo": "spinaprinceps/critiq-v2-models",
+COMMON_CONFIG = '''    "dataset_repo": "CipherSmit/critiq-v2-data",
+    "model_repo": "CipherSmit/critiq-v2-models",
     "project_repo": "https://github.com/spinaprinceps/CritQ.git",
     "seed": 42,
     "private_models": False,
@@ -703,7 +703,7 @@ code), creates/updates the Docker Space, sets `MODEL_REPO` / `MODEL_REVISION` (a
 Run after notebooks 01–03 have pushed `rf/`, `vae/` and `mlp/`.
 """),
     code('''CONFIG = {
-''' + COMMON_CONFIG + '''    "space_id": "spinaprinceps/critiq-v2-api",
+''' + COMMON_CONFIG + '''    "space_id": "CipherSmit/critiq-v2-api",
     "private_space": False,
     "model_revision": "main",      # pin a commit hash for final experiments
     "hardware": None,              # None = free CPU tier
