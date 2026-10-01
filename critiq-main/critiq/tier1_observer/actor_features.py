@@ -26,6 +26,7 @@ For actors with at least ``min_requests_per_actor`` requests arriving in
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import numpy as np
@@ -67,7 +68,8 @@ def compute_actor_features(
     req = idx.req
     window_us = window_s * 1e6
     t_lo = t_end_us - window_us
-    lo = int(np.searchsorted(req.ts[:hi], t_lo, side="left"))
+    # integer key: a float key makes numpy copy-convert the whole int64 slice every cycle (O(hi))
+    lo = int(np.searchsorted(req.ts[:hi], math.ceil(t_lo), side="left"))
     if hi - lo < min_requests:
         return np.empty(0, np.int32), np.empty((0, N_ACTOR_FEATURES))
 
