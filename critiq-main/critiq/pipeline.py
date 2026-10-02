@@ -307,7 +307,9 @@ def run_critiq(
         row.update({f"ms_{k}": v * 1000 for k, v in tim.items()})
         rows.append(row)
         if on_cycle is not None:
-            on_cycle({**row, "decisions": decisions, "priorities": prios})
+            # the Tier 1 outputs and raw model outputs are passed along for displays (dashboard, demo)
+            on_cycle({**row, "decisions": decisions, "priorities": prios, "actors": actors,
+                      "system_stats": stats, "inference": inf})
 
         # jump over idle stretches (nothing arrives, nothing waits, windows empty)
         nxt = c + 1

@@ -129,7 +129,7 @@ def run_simulation() -> dict[str, Any]:
     keys = tr.actor_map.set_index("actor_id")["actor_key"].to_dict()
 
     def grab(r: dict[str, Any]) -> None:
-        frames.append({k: v for k, v in r.items() if k not in ("decisions",)} |
+        frames.append({k: v for k, v in r.items() if k not in ("decisions", "actors", "system_stats", "inference")} |
                       {"decisions": [(d.actor_id, keys.get(d.actor_id, str(d.actor_id)), d.raw_class, d.confidence,
                                       d.stable_class, d.changed) for d in r["decisions"]]})
 

@@ -38,8 +38,9 @@ Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk
    If it stops (laptop restart, error), run the same command again — finished stages are skipped.
    `python -m critiq.cli run-all --status` shows progress. The results end up in
    `critiq-main/research/reports/SUMMARY.md`, with tables and figures in `critiq-main/research/results/`.
-5. Show the project in the terminal (about a minute: what was built, one live comparison on a busy window,
-   and the overall result):
+5. Show the project in the terminal (about a minute). It walks through the pipeline as input -> output:
+   the dataset and its size, one real 500 ms cycle through all seven tiers, and the results against plain
+   mq-deadline:
 
    ```bash
    python -m critiq.cli demo

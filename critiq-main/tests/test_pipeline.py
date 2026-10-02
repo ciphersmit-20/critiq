@@ -170,7 +170,10 @@ def test_demo_prints_a_live_comparison_and_handles_missing_results(setup, capsys
     cfg, _ = setup
     assert run_demo(cfg, device="m1", duration_s=20.0) == 0
     out = capsys.readouterr().out
-    assert "Live comparison" in out and "plain" in out and "CritiQ" in out and "Guard decisions" in out
+    for part in ("STEP 1. INPUT", "STEP 2. THE PIPELINE", "STEP 3. OUTPUT", "Tier 1: Observer",
+                 "Tier 2: Classifier", "Tier 3: Fingerprinter", "Tier 4: Guard", "Tier 5: Policy",
+                 "Tier 6: Actuator", "Tier 7: Feedback", "plain mq-deadline", "+ CritiQ"):
+        assert part in out, part
     assert "no saved experiment results yet" in out  # nothing in research/ for this temporary project
     assert run_demo(cfg, device="nope") == 2
     assert run_demo(cfg, live=False) == 0
