@@ -36,7 +36,6 @@ import pandas as pd
 
 from critiq.config import Config
 from critiq.inference.contract import (
-    ACTOR_FEATURES,
     FINGERPRINT_DIM,
     ActorFeatures,
     CycleInference,
@@ -58,7 +57,7 @@ from critiq.traces import Trace
 logger = logging.getLogger(__name__)
 
 ABLATIONS: tuple[str, ...] = ("no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector",
-                              "rf_classifier")
+                              "rf_classifier", "homogeneous_bypass")
 POLICIES: tuple[str, ...] = ("critiq", "static_map", "baseline")
 TIERS: tuple[str, ...] = ("t1_observer", "inference", "t2_classifier", "t3_fingerprinter", "t4_guard",
                           "t5_policy", "t6_actuator", "t7_feedback")
@@ -193,6 +192,7 @@ def run_critiq(
     classifier = Classifier(cfg)
     fingerprinter = Fingerprinter(thresholds, ood_enabled=ablation != "no_vae")
     guard = Guard(cfg, enabled=ablation != "no_guard", change_detector=ablation != "no_change_detector",
+                  homogeneous_mode="bypass" if ablation == "homogeneous_bypass" else None,
                   force_mode=Mode.CLASS_ONLY if policy == "static_map" else None)
     pol = Policy(cfg)
     actuator = SimActuator(engine)
@@ -262,8 +262,7 @@ def run_critiq(
 
         t0 = time.perf_counter()
         has_policy = bool(mlp_override) or bool(inf and any(a.priority is not None for a in inf.actors))
-        weights = feats[:, ACTOR_FEATURES.index("iops")] if len(feats) else np.empty(0)
-        entropy = class_entropy_bits([d.stable_class for d in decisions], weights) if decisions else 0.0
+        entropy = class_entropy_bits([d.stable_class for d in decisions]) if decisions else 0.0
         mean_conf = float(np.mean([d.confidence for d in decisions])) if decisions else 1.0
         g = guard.step(GuardInputs(c, engine.i, rf_available, inference_ok, fp, mean_conf, entropy,
                                    has_policy, signals, len(decisions)))

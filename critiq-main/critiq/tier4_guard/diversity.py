@@ -1,9 +1,14 @@
 """Class diversity of the active actors (Tier 4 input).
 
 Entropy (bits) of the stabilized-class distribution over this cycle's
-eligible actors, weighted by each actor's IOPS. A homogeneous workload (one
-class doing nearly all the I/O) has entropy near 0 bits: prioritising cannot
-help, so the Guard bypasses.
+eligible actors, each actor counting once. A homogeneous workload (all active
+actors in one class) has entropy 0 bits: prioritising cannot help, so the Guard
+bypasses.
+
+Actors are deliberately not weighted by IOPS: on a shared device one busy actor
+often does most of the I/O while a small latency-critical one competes with it,
+which is exactly when priorities matter. (The first real runs weighted by IOPS
+and bypassed in 42% of the busiest cycles for that reason.)
 """
 
 from __future__ import annotations

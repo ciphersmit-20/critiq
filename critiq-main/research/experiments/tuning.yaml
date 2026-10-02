@@ -1,0 +1,18 @@
+name: tuning
+description: >
+  For design decisions only, never for reported results: the busiest 10% of 10-minute windows
+  of the VALIDATION period (hold-out devices have no validation period and are skipped).
+  Any choice between variants of CritiQ is made here, so that the test-period experiments
+  (main_comparison, typical_load, ablations, robustness) are not used for tuning.
+segments:
+  - {dataset: fiu, traces: all, period: val, segment_s: 600, pick: busy, busy_fraction: 0.1}
+  - {dataset: msr, traces: all, period: val, segment_s: 600, pick: busy, busy_fraction: 0.1}
+seeds: eval
+arms:
+  - {name: mq_deadline, scheduler: mq_deadline, policy: baseline}
+  - {name: static_map, scheduler: mq_deadline, policy: static_map}
+  - {name: critiq, scheduler: mq_deadline, policy: critiq}
+  - {name: homogeneous_bypass, scheduler: mq_deadline, policy: critiq, ablation: homogeneous_bypass}
+  - {name: no_guard, scheduler: mq_deadline, policy: critiq, ablation: no_guard}
+  - {name: no_vae, scheduler: mq_deadline, policy: critiq, ablation: no_vae}
+  - {name: rf_classifier, scheduler: mq_deadline, policy: critiq, ablation: rf_classifier}

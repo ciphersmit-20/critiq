@@ -444,7 +444,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     rp.add_argument("--policy", default="critiq", choices=["critiq", "static_map", "baseline"])
     rp.add_argument("--ablation", default=None,
                     choices=["no_vae", "plain_ae", "single_window", "no_guard", "no_change_detector",
-                             "rf_classifier"])
+                             "rf_classifier", "homogeneous_bypass"])
     rp.add_argument("--mode", default=None, choices=["remote", "hub_local"], help="inference mode override")
     rp.set_defaults(func=cmd_run)
 
@@ -454,7 +454,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     ep = sub.add_parser("experiment", help="run an experiment defined in research/experiments")
     ep.add_argument("name", choices=["main_comparison", "typical_load", "ablations", "robustness",
-                                     "api_consistency", "all"])
+                                     "api_consistency", "tuning", "all"])
     ep.add_argument("--mode", default=None, choices=["remote", "hub_local"])
     ep.add_argument("--jobs", type=int, default=1, help="parallel segments (joblib)")
     ep.add_argument("--force", action="store_true", help="re-run segments that already have results")

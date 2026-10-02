@@ -239,3 +239,4 @@ def run_experiment(cfg: Config, name: str, mode: str | None = None, n_jobs: int 
 
 
 EXPERIMENTS: tuple[str, ...] = ("main_comparison", "typical_load", "ablations", "robustness", "api_consistency")
+# "tuning" (validation-period windows, for design decisions) is run by name only, never by "all".

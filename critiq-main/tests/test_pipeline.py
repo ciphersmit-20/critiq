@@ -51,6 +51,10 @@ def test_guard_drops_immediately_and_bypass_rules(cfg) -> None:
     for _ in range(4):
         g2.step(inputs(entropy_bits=0.1))
     d = g2.step(inputs(entropy_bits=0.1))
+    assert d.mode == Mode.CLASS_ONLY and "homogeneous" in d.reason  # default: the class map, not BYPASS
+    g3 = Guard(cfg, homogeneous_mode="bypass")
+    for _ in range(int(cfg.guard.entropy_bypass_cycles)):
+        d = g3.step(inputs(entropy_bits=0.1))
     assert d.mode == Mode.BYPASS and "homogeneous" in d.reason
     assert g2.step(inputs(inference_ok=False)).target == Mode.CLASS_ONLY
 

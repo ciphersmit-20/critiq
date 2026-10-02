@@ -64,6 +64,7 @@ guard:
   low_confidence: 0.6
   p0_share_limit: 0.6
   hysteresis_cycles: 3
+  homogeneous_mode: class_only        # mode when all active actors share a class: class_only | bypass (original rule)
   change_rf_only_cycles: 2
   page_hinkley: {delta: 0.005, threshold: 50.0, signals: [iops, mean_size_log2, read_share]}
 

@@ -2,7 +2,9 @@ name: ablations
 description: >
   Which parts of CritiQ matter. Same busy segments as main_comparison (FIU + MSR test periods),
   full CritiQ vs one component removed at a time. plain_ae needs the vae_plain/ model;
-  rf_classifier swaps the Trace Transformer for the Random Forest baseline (rf/).
+  rf_classifier swaps the Trace Transformer for the Random Forest baseline (rf/);
+  homogeneous_bypass restores the Guard's original rule (BYPASS when all active actors
+  share a class); static_map is the class map alone (no VAE, MLP or Guard decisions).
 segments:
   - {dataset: fiu, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
   - {dataset: msr, traces: all, period: test, segment_s: 600, pick: busy, busy_fraction: 0.1}
@@ -16,3 +18,5 @@ arms:
   - {name: no_guard, scheduler: mq_deadline, policy: critiq, ablation: no_guard}
   - {name: no_change_detector, scheduler: mq_deadline, policy: critiq, ablation: no_change_detector}
   - {name: rf_classifier, scheduler: mq_deadline, policy: critiq, ablation: rf_classifier}
+  - {name: homogeneous_bypass, scheduler: mq_deadline, policy: critiq, ablation: homogeneous_bypass}
+  - {name: static_map, scheduler: mq_deadline, policy: static_map}

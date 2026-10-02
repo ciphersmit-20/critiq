@@ -6,7 +6,12 @@ Rules, checked in order (the first that applies sets the *target* mode):
 2. fewer than ``cold_start_requests`` seen             → CLASS_ONLY (cold start)
 3. Page-Hinkley alarm on iops / mean size / read share → CLASS_ONLY for
    ``change_rf_only_cycles`` cycles, and the Observer's windows are flushed
-4. class entropy < ``entropy_bypass_bits`` for ``entropy_bypass_cycles`` cycles → BYPASS
+4. class entropy < ``entropy_bypass_bits`` for ``entropy_bypass_cycles`` cycles (all active
+   actors in one class) → ``guard.homogeneous_mode``: CLASS_ONLY by default. With priority
+   classes the class map gives same-class actors the same priority, so it changes nothing
+   among them, while BYPASS would also drop the standing demotion of background actors that
+   are only momentarily quiet. ``homogeneous_mode: bypass`` (ablation ``homogeneous_bypass``)
+   restores the original rule.
 5. inference unavailable but the RF still answers      → CLASS_ONLY
 6. fingerprint not ready / not available               → CLASS_ONLY
 7. out-of-distribution fingerprint                     → BYPASS if mean RF
@@ -75,8 +80,12 @@ class Guard:
     """Mode state machine with hysteresis."""
 
     def __init__(self, cfg: Config, enabled: bool = True, change_detector: bool = True,
-                 force_mode: Mode | None = None) -> None:
+                 force_mode: Mode | None = None, homogeneous_mode: str | None = None) -> None:
         g = cfg.guard
+        hm = (homogeneous_mode or str(g.get("homogeneous_mode", "bypass"))).lower()
+        if hm not in ("bypass", "class_only"):
+            raise ValueError(f"guard.homogeneous_mode must be bypass|class_only, got {hm!r}")
+        self.homogeneous_mode = Mode.BYPASS if hm == "bypass" else Mode.CLASS_ONLY
         self.cold_start = int(g.cold_start_requests)
         self.entropy_bits = float(g.entropy_bypass_bits)
         self.entropy_cycles = int(g.entropy_bypass_cycles)
@@ -119,7 +128,7 @@ class Guard:
             self.hold -= 1
             return Mode.CLASS_ONLY, "post-change hold", False, fired
         if self.low_entropy_streak >= self.entropy_cycles:
-            return Mode.BYPASS, "homogeneous workload (low class entropy)", False, fired
+            return self.homogeneous_mode, "homogeneous workload (low class entropy)", False, fired
         if not x.inference_ok:
             return Mode.CLASS_ONLY, "inference unavailable; local RF", False, fired
         if not x.fingerprint.ready:
