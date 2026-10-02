@@ -39,6 +39,45 @@ Go/no-go evidence (before the Transformer, static class→priority map on mq-dea
 ten-minute windows): latency-critical P99 lower in 18, unchanged in 3, worse by 3–6% in 3;
 median −4%, best −41%; paid for by maintenance/system I/O.
 
+## First complete run (2 Oct 2026) — results in `critiq-main/research/reports/SUMMARY.md`
+
+Latency-critical P99 against plain mq-deadline, paired per window, test period:
+
+* 25 busy windows: **CritiQ median −4.6%, mean −10.7% (21 better, 2 worse, worst +3.5%)**;
+  the **static class map alone median −6.5%, mean −11.6% (23 better, 0 worse)**. Interactive
+  about −3%. The price: maintenance P99 median +6%, system P99 median +19% (means +33% / +43%).
+* 25 random windows: median 0.0%, mean −3.2%, 14 better, 0 worse.
+* noop / Kyber / BFQ are far behind mq-deadline in this simulator (median +120% to +250%).
+* Ablations: Random Forest instead of the Transformer −1.9% / −3.5% (7 windows worse);
+  without the Guard or without the VAE one window gets 97% worse; plain autoencoder −0.0% / −1.9%.
+* Classifier: macro-F1 0.927, latency-critical recall 0.892 (target 0.90 missed); pre-training
+  did not improve accuracy (0.903 vs 0.908 validation F1), linear probe 0.78.
+* VAE: 7 active units (target 16) and aux R² 0.01 (target 0.5) missed. MLP accuracy 0.92.
+* Robustness: cold start, unseen device, homogeneous, complex mix pass; sudden_shift and
+  all_critical found no suitable segments; simulator fidelity fails (see below).
+
+Honest reading: class-aware priority classes on mq-deadline, driven by the Transformer's
+classes, give a modest but consistent gain for latency-critical I/O in busy periods. The
+learned policy (VAE + MLP) does not beat the plain class map; the Guard and VAE mainly keep
+the learned policy from occasional large losses.
+
+Things decided during that run (all in the config, all marked assumed where they are):
+
+* Priority-label cost: maintenance and system I/O are delay-tolerant
+  (`cost.tolerant_slowdown: 3`); the label is the class map's priority unless another lowers
+  the cost by more than `cost.min_gain: 0.02`. With P2 as the default the labels were mostly
+  unpredictable noise. `critiq labels relabel` re-derives labels without simulating.
+* Guard: class entropy counts each active actor once (not IOPS-weighted), and a homogeneous
+  workload gets CLASS_ONLY (`guard.homogeneous_mode`), not BYPASS. Chosen on the `tuning`
+  experiment (validation-period busy windows), not on test results. Use `tuning` for any
+  further design choice.
+* The Hugging Face Space could not be created: Docker Spaces need a PRO subscription on this
+  account (HTTP 402). The run used `--no-deploy`; see `critiq-main/HUGGINGFACE.md`.
+
+Open ideas, not done: retune the classifier for latency-critical recall; make the learned
+policy earn its place (it currently imitates the class map); more MSR servers for more
+devices and a hold-out device made of unseen volumes; fix the disk-model calibration.
+
 ## Running it
 
 ```bash
@@ -103,5 +142,7 @@ research (experiments + calculations → `critiq-main/research/reports/SUMMARY.m
 
 ## Rough running time here (CPU only)
 
-Parse 14 min, devices 2 min, features about 45 min, stage-1 push 15 min, classifier training
-about 45 min, stage-2 tables about 2 h, priority labels and experiments: an hour or more each.
+Measured on the first run: parse 14 min, devices 2 min, features 55 min, stage-1 push 6 min,
+classifier training 15 min, class tables + system statistics 35 min, priority labels 18 min,
+stage-2 push under 1 min, VAE 6 min, MLP 1 min, experiments + calculations 15 min. Uploads
+depend on the uplink (about 95 KB/s here).

@@ -44,6 +44,12 @@ Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk
    python -m streamlit run app/simulation_dashboard.py
    ```
 
+**Results so far** (8 MSR volumes on 5 shared devices, 2 Oct 2026): in the busiest periods CritiQ lowers the
+P99 latency of latency-critical I/O by a median 4.6% (mean 10.7%; better in 21 of 25 windows) against plain
+`mq-deadline`, and a fixed class-to-priority map driven by the same classifier does slightly better; background I/O
+gets slower in exchange. Full numbers, missed targets and limitations:
+[`critiq-main/research/reports/SUMMARY.md`](critiq-main/research/reports/SUMMARY.md).
+
 Using Claude Code on the new laptop: open the `CritQ` folder and say *"continue from CLAUDE.md"*.
 
 | Folder | What | Start here |

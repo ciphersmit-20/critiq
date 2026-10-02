@@ -10,10 +10,21 @@ python -c "from huggingface_hub import login; login(token=input('Paste token: ')
 
 | What | Link | Created by | Status |
 |---|---|---|---|
-| Dataset repo (private) | https://huggingface.co/datasets/CipherSmit/critiq-v2-data | `critiq hub push-data --stage 1/2` (or `critiq run-all`) | created on first push |
-| Model repo | https://huggingface.co/CipherSmit/critiq-v2-models | notebooks 01–03 (or `critiq run-all`) | created on first push |
-| Space (REST API) | https://huggingface.co/spaces/CipherSmit/critiq-v2-api | notebook 04 (or `critiq run-all`) | created on deploy |
-| API base URL | https://ciphersmit-critiq-v2-api.hf.space | — | live once the Space is running |
+| Dataset repo (private) | https://huggingface.co/datasets/CipherSmit/critiq-v2-data | `critiq hub push-data --stage 1/2` (or `critiq run-all`) | pushed (2 Oct 2026) |
+| Model repo | https://huggingface.co/CipherSmit/critiq-v2-models | notebooks 01–03 (or `critiq run-all`) | `seq/`, `rf/`, `vae/`, `vae_plain/`, `mlp/` pushed (2 Oct 2026) |
+| Space (REST API) | https://huggingface.co/spaces/CipherSmit/critiq-v2-api | notebook 04 (or `critiq run-all`) | **not deployed** — see below |
+| API base URL | https://ciphersmit-critiq-v2-api.hf.space | — | not live |
+
+**Space status.** Creating the Docker Space was refused with HTTP 402: on this account Hugging
+Face requires a PRO subscription to host a Docker Space. The pipeline was therefore run with
+`run-all --no-deploy`: every experiment uses the same weights locally (`hub_local`), and the
+`api_consistency` experiment was not run. The API code is covered by the in-process tests
+(`tests/test_space_api.py`, `tests/test_sequence_classifier.py`). To deploy later, after
+enabling Spaces for the account: `python -m critiq.cli run-all --restart-from deploy`.
+
+The stage-1 upload holds the sampled training sequences only; the full actor-feature tables
+stay local (`labeling.upload_actor_tables`), and stage 2 holds a seeded sample of the system
+statistics (`labeling.system_rows_pushed`) — the uplink here is about 95 KB/s.
 
 ## Pinned model revision for final experiments
 
