@@ -121,6 +121,11 @@ Parameters the spec does not fix are marked "assumed" in `configs/default.yaml`.
   same values the priority labels were built with; stabilized classes drive the class mix
   and the CLASS_ONLY map.
 * BYPASS returns every actor to the default priority (P2), i.e. plain mq-deadline.
+* Priority labels: the cost is a weighted sum of per-class P99 slowdowns plus a starvation
+  penalty. Maintenance and system I/O are delay-tolerant (their slowdown counts only beyond
+  `cost.tolerant_slowdown`), and the default P2 is kept unless another priority lowers the cost
+  by more than `cost.min_gain`. Each label row stores the per-class slowdowns of every branch,
+  so `labeling.priority_labels.relabel` can re-derive labels for other settings without simulating.
 * mq-deadline has three priority classes, so P1 and P2 behave the same (both best-effort).
 * Offline replays (features, system statistics, labels, reference classes) use `sim.scheduler`
   at default priorities, so training data sees the same queueing as the runtime baseline.

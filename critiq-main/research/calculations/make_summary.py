@@ -29,7 +29,10 @@ LIMITATIONS = [
     "Classifier training labels come from a hand-built FIU process→class map; label quality bounds classifier "
     "quality.",
     "Priority labels come from counterfactual simulation with a short horizon (cost.horizon_cycles) under the "
-    "approximate scheduler model, and exist only for train/validation periods.",
+    "approximate scheduler model, and exist only for train/validation periods. The label cost treats maintenance "
+    "and system I/O as delay-tolerant (cost.tolerant_slowdown) and keeps the default priority unless another one "
+    "lowers the cost by more than cost.min_gain; both values are assumptions, and they decide how much background "
+    "I/O is slowed to speed up latency-critical I/O. Per-class results are reported so that cost is visible.",
     "FIU and Alibaba text formats were implemented from the project specification; check `format_verified` in "
     "each trace's meta.json and the parser notes in the README.",
     "Block traces carry no sync flag; Kyber's sync-write domain uses a size threshold instead.",
