@@ -102,6 +102,11 @@ sim:
 cost:
   class_weights: {0: 0.40, 1: 0.25, 2: 0.15, 3: 0.10, 4: 0.10}
   starvation_penalty: 5.0
+  # Maintenance and system I/O is background work: its P99 may grow by this factor before it
+  # counts in the cost (the starvation penalty still protects it). Assumed.
+  tolerant_classes: [3, 4]
+  tolerant_slowdown: 3.0
+  min_gain: 0.02                      # leave the default priority unless the cost drops by more than this (assumed)
   horizon_cycles: 4
   label_pairs: 50000
 

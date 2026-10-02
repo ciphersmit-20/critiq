@@ -799,6 +799,7 @@ the `vae/` model from the model repo, so runs **after notebook 02**.
     "max_epochs": 50,
     "patience": 8,
     "class_weight_ratio": 1.5,   # use class weights if max/min label count exceeds this
+    "class_weight_power": 0.5,   # 1 = fully balanced, 0 = none; 0.5 keeps the policy from over-acting on rare labels
 }'''),
     code(SETUP),
     code(HELPERS),
@@ -829,7 +830,8 @@ print("policy input:", Xp.shape, "| train", tr.sum(), "| val", va.sum())'''),
 counts = np.bincount(yp[tr], minlength=4).astype(float)
 nz = counts[counts > 0]
 use_w = len(nz) > 1 and nz.max() / nz.min() > CONFIG["class_weight_ratio"]
-weights = np.where(counts > 0, counts.sum() / (4 * np.maximum(counts, 1)), 0.0) if use_w else np.ones(4)
+weights = (np.where(counts > 0, (counts.sum() / (len(nz) * np.maximum(counts, 1))) ** CONFIG["class_weight_power"], 0.0)
+           if use_w else np.ones(4))
 print("label counts (train):", counts.tolist(), "| class weights:", np.round(weights, 3).tolist())
 loss_fn = torch.nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
 model = PolicyMLP()

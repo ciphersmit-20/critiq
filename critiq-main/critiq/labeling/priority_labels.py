@@ -10,9 +10,22 @@ For sampled ``(cycle, actor)`` pairs from the train/val periods of FIU and MSR:
    simulate ``horizon_cycles`` ahead; also simulate a reference with **all**
    actors at P2. Requests arriving inside the horizon are followed until they
    finish (up to ``DRAIN_CYCLES`` extra cycles).
-3. ``cost(p) = Σ_c w_c · P99_c(p) / P99_c(all-P2) + starvation_penalty · share(wait > max_wait_ms)``,
-   over the classes ``c`` present among horizon requests (by class tag at arrival).
-4. Label = argmin cost; ties go to the **less aggressive** (higher-numbered) priority.
+3. ``cost(p) = Σ_c w_c · slowdown_c(p) + starvation_penalty · share(wait > max_wait_ms)``,
+   over the classes ``c`` present among horizon requests (by class tag at arrival), where
+   ``slowdown_c = P99_c(p) / P99_c(all-P2)``. Classes listed in ``cost.tolerant_classes``
+   (maintenance, system: background work) are *delay-tolerant*: their slowdown counts as 1
+   up to ``cost.tolerant_slowdown`` and as ``slowdown / tolerant_slowdown`` beyond it. They
+   are still protected by the starvation penalty. Without this, a large relative slowdown of
+   background I/O outweighs any gain for latency-critical I/O and the cheapest policy is to
+   never prioritise at all.
+4. Label = the default P2 unless another priority lowers the cost by more than
+   ``cost.min_gain`` (so the policy acts only where it clearly matters); among equally good
+   non-default priorities the less aggressive (higher-numbered) one wins. Under mq-deadline
+   P1 and P2 are the same class, so P1 is never chosen.
+
+Each row also stores the per-class slowdowns and the starved share of every branch, so
+labels can be re-derived for a different cost setting without simulating again
+(:func:`relabel`).
 
 Each label row also stores the cycle's 60 system statistics and the actor's
 raw class and confidence, i.e. exactly the MLP inputs used at runtime.
@@ -47,26 +60,69 @@ def _stable_seed(seed: int, text: str) -> int:
     return seed + int(hashlib.sha256(text.encode()).hexdigest()[:8], 16)
 
 
-def branch_cost(
-    eng: Engine, lo: int, hi: int, weights: dict[int, float], ref_p99: dict[int, float],
-    penalty: float, max_wait_us: float,
-) -> tuple[float, dict[int, float]]:
-    """Cost of the requests ``[lo, hi)`` in the current engine state (see module doc)."""
+N_CLS = len(CLASSES)
+DEFAULT_PRIORITY = 2
+
+
+def branch_outcome(eng: Engine, lo: int, hi: int, max_wait_us: float) -> tuple[dict[int, float], float]:
+    """Per-class P99 latency (µs) and starved share of the requests ``[lo, hi)`` in the current engine state."""
     lat = eng.finish_us[lo:hi] - eng.ts[lo:hi]
     wait = eng.start_us[lo:hi] - eng.ts[lo:hi]
     cls = eng.cls[lo:hi]
     p99: dict[int, float] = {}
-    cost = 0.0
-    for c in range(len(CLASSES)):
+    for c in range(N_CLS):
         m = (cls == c) & np.isfinite(lat)
-        if not m.any():
-            continue
-        p99[c] = float(np.percentile(lat[m], 99))
-        if c in ref_p99:
-            cost += weights[c] * p99[c] / max(ref_p99[c], 1.0)
+        if m.any():
+            p99[c] = float(np.percentile(lat[m], 99))
     finite = np.isfinite(wait)
     starved = float((wait[finite] > max_wait_us).sum() + (~finite).sum()) / max(hi - lo, 1)
-    return cost + penalty * starved, p99
+    return p99, starved
+
+
+def slowdowns(p99: dict[int, float], ref_p99: dict[int, float]) -> np.ndarray:
+    """``P99_c / P99_c(reference)`` per class (NaN where the class is absent from either)."""
+    out = np.full(N_CLS, np.nan)
+    for c, v in p99.items():
+        if c in ref_p99:
+            out[c] = v / max(ref_p99[c], 1.0)
+    return out
+
+
+def cost_of(slow: np.ndarray, starved: np.ndarray | float, cost_cfg: Any) -> np.ndarray:
+    """Cost from per-class slowdowns ``(..., 5)`` and starved share ``(...)`` (see module doc)."""
+    w = np.asarray([float(cost_cfg.class_weights[c]) for c in range(N_CLS)])
+    tol = float(cost_cfg.get("tolerant_slowdown", 1.0))
+    s = np.asarray(slow, dtype=np.float64).copy()
+    for c in cost_cfg.get("tolerant_classes", []) or []:
+        s[..., int(c)] = np.where(np.isnan(s[..., int(c)]), np.nan, np.maximum(s[..., int(c)] / tol, 1.0))
+    return np.nansum(s * w, axis=-1) + float(cost_cfg.starvation_penalty) * np.asarray(starved, dtype=np.float64)
+
+
+def choose_label(costs: np.ndarray, min_gain: float) -> tuple[np.ndarray, np.ndarray]:
+    """Labels and tie flags from costs ``(n, 4)``.
+
+    The default P2 stays unless the best priority beats it by more than
+    ``min_gain``; then the less aggressive of the best priorities wins. ``tie``
+    marks rows where every priority costs the same (the choice does not matter).
+    """
+    costs = np.atleast_2d(np.asarray(costs, dtype=np.float64))
+    best = costs.min(axis=1, keepdims=True)
+    tied = np.isclose(costs, best, rtol=TIE_RTOL, atol=1e-12)
+    act = costs[:, DEFAULT_PRIORITY] - best[:, 0] > max(float(min_gain), 0.0)
+    least_aggressive = costs.shape[1] - 1 - np.argmax(tied[:, ::-1], axis=1)
+    return np.where(act, least_aggressive, DEFAULT_PRIORITY).astype(np.int64), tied.all(axis=1)
+
+
+def relabel(df: pd.DataFrame, cost_cfg: Any) -> pd.DataFrame:
+    """Recompute ``cost_p*``, ``label`` and ``tie`` of a label table from its stored branch outcomes."""
+    out = df.copy()
+    costs = np.stack([
+        cost_of(out[[f"slow_p{p}_c{c}" for c in range(N_CLS)]].to_numpy(np.float64),
+                out[f"starved_p{p}"].to_numpy(np.float64), cost_cfg) for p in range(4)], axis=1)
+    for p in range(4):
+        out[f"cost_p{p}"] = costs[:, p]
+    out["label"], out["tie"] = choose_label(costs, float(cost_cfg.get("min_gain", 0.0)))
+    return out
 
 
 def _run_branch(eng: Engine, snap: Any, prios: dict[int, int], t_start: int, t_horizon: int, cyc: int,
@@ -94,8 +150,7 @@ def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_
     """Label the sampled ``pairs`` (cycle_idx, actor_id) of one trace. Runs in a worker process."""
     cyc = int(cfg.cycle_ms * 1000)
     H = int(cfg.cost.horizon_cycles)
-    weights = {int(k): float(v) for k, v in cfg.cost.class_weights.items()}
-    penalty = float(cfg.cost.starvation_penalty)
+    min_gain = float(cfg.cost.get("min_gain", 0.0))
     max_wait_us = float(cfg.feedback.max_wait_ms) * 1000
     class_map = {int(k): int(v) for k, v in cfg.class_map.items()}
 
@@ -136,16 +191,16 @@ def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_
         hi = int(np.searchsorted(req.ts, t_end + H * cyc, side="left"))
         all_p2 = {a: 2 for a in range(tr.n_actors)}
         _run_branch(eng, snap, all_p2, t_end, t_end + H * cyc, cyc, lo, hi)
-        _, ref = branch_cost(eng, lo, hi, weights, {}, penalty, max_wait_us)
+        ref, _ = branch_outcome(eng, lo, hi, max_wait_us)
         info = {int(c_actor[j]): j for j in range(lo_c, hi_c)}
         for a in targets[c]:
-            costs = []
+            slow, starved = np.empty((4, N_CLS)), np.empty(4)
             for p in range(4):
                 _run_branch(eng, snap, {a: p}, t_end, t_end + H * cyc, cyc, lo, hi)
-                costs.append(branch_cost(eng, lo, hi, weights, ref, penalty, max_wait_us)[0])
-            costs_arr = np.asarray(costs)
-            best = float(costs_arr.min())
-            tied = np.flatnonzero(np.isclose(costs_arr, best, rtol=TIE_RTOL, atol=1e-12))
+                p99, starved[p] = branch_outcome(eng, lo, hi, max_wait_us)
+                slow[p] = slowdowns(p99, ref)
+            costs = cost_of(slow, starved, cfg.cost)
+            label, tie = choose_label(costs[None, :], min_gain)
             j = info.get(a)
             row: dict[str, Any] = {
                 "dataset": dataset, "trace_name": name, "cycle_idx": c, "actor_id": a,
@@ -153,9 +208,11 @@ def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_
                 "clf_class": int(c_raw[j]) if j is not None else -1,
                 "clf_confidence": float(c_conf[j]) if j is not None else 0.0,
                 "stab_class": int(c_stab[j]) if j is not None else -1,
-                **{f"cost_p{p}": costs[p] for p in range(4)},
-                "label": int(tied.max()), "tie": bool(len(tied) > 1), "n_horizon_requests": hi - lo,
+                **{f"cost_p{p}": float(costs[p]) for p in range(4)},
+                "label": int(label[0]), "tie": bool(tie[0]), "n_horizon_requests": hi - lo,
                 "clf_revision": clf_revision,
+                **{f"slow_p{p}_c{c}": float(slow[p, c]) for p in range(4) for c in range(N_CLS)},
+                **{f"starved_p{p}": float(starved[p]) for p in range(4)},
             }
             row.update({s: float(sys_by_cycle.at[c, s]) for s in SYSTEM_STATS})
             rows.append(row)
@@ -234,7 +291,7 @@ def build_priority_labels(
 
 
 def label_report(df: pd.DataFrame) -> dict[str, Any]:
-    """Label distribution, tie rate, and distribution per actor class."""
+    """Label distribution, how often the priority matters, and the distribution per actor class."""
     if df.empty:
         return {"n": 0}
     dist = df["label"].value_counts(normalize=True).sort_index()
@@ -246,6 +303,7 @@ def label_report(df: pd.DataFrame) -> dict[str, Any]:
         "n": len(df),
         "label_distribution": {f"P{int(k)}": float(v) for k, v in dist.items()},
         "tie_rate": float(df["tie"].mean()),
+        "non_default_rate": float((df["label"] != DEFAULT_PRIORITY).mean()),
         "by_clf_class": {k: {f"P{int(p)}": float(v) for p, v in d.items()} for k, d in by_cls.items()},
         "per_trace": df.groupby(["dataset", "trace_name"]).size().rename("n").reset_index().to_dict("records"),
     }
