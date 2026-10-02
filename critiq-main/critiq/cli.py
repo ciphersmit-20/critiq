@@ -301,10 +301,12 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def cmd_demo(cfg: Config, args: argparse.Namespace) -> int:
-    """Terminal walkthrough: what was built, one live comparison, the saved overall result."""
+    """Terminal walkthrough: dataset, every tier on one real cycle (input -> output), results vs mq-deadline."""
     from critiq.demo import run_demo
 
-    return run_demo(cfg, args.dataset, args.device, args.seed, args.duration_s, live=not args.no_live)
+    return run_demo(cfg, args.dataset, args.device, args.seed, args.duration_s, live=not args.no_live,
+                    step=args.step, section=args.section, plain=args.plain, save_figures=args.save_figures,
+                    list_sections=args.list)
 
 
 def cmd_dashboard(cfg: Config, args: argparse.Namespace) -> int:
@@ -455,12 +457,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     rp.add_argument("--mode", default=None, choices=["remote", "hub_local"], help="inference mode override")
     rp.set_defaults(func=cmd_run)
 
-    dm = sub.add_parser("demo", help="terminal walkthrough: what was built, one live comparison, overall result")
+    dm = sub.add_parser("demo", help="terminal walkthrough: dataset, every tier input -> output, results")
     dm.add_argument("--dataset", choices=list(DATASETS), default="msr")
     dm.add_argument("--device", default=None, help="shared device to simulate live (default: mix_b)")
     dm.add_argument("--seed", type=int, default=None, help="which busy window (default: the first evaluation seed)")
     dm.add_argument("--duration-s", type=float, default=600.0, help="window length in seconds")
-    dm.add_argument("--no-live", action="store_true", help="skip the live simulation; show saved results only")
+    dm.add_argument("--no-live", action="store_true",
+                    help="no simulation: saved results, and the window saved by the last live run")
+    dm.add_argument("--step", action="store_true", help="pause after every section (Press Enter to continue)")
+    dm.add_argument("--section", default=None, metavar="N", help="show only section N (0-10); also 4-8 or 1,9")
+    dm.add_argument("--plain", action="store_true", help="ASCII only, no colour")
+    dm.add_argument("--save-figures", action="store_true",
+                    help="also write the charts as PNG to research/results/figures/demo/")
+    dm.add_argument("--list", action="store_true", help="list the sections and exit")
     dm.set_defaults(func=cmd_demo)
 
     dp = sub.add_parser("dashboard", help="open the Streamlit simulation view")

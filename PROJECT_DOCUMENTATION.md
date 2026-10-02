@@ -860,14 +860,52 @@ python -m critiq.cli run-all --no-deploy
 python -m critiq.cli run-all --status
 ```
 
-**Show the project in the terminal** (dataset → every tier's input and output → results):
+**Show the project in the terminal** (dataset → every tier's input and output → results).
+The walkthrough needs two extra packages, installed once:
 
 ```bash
-python -m critiq.cli demo
+python -m pip install -e ".[demo]"
 ```
 
-Options: `--device srv_prn` (another shared device), `--seed 43` (another busy window),
-`--no-live` (saved results only).
+For a live presentation, pause after every section (press Enter to go on):
+
+```bash
+python -m critiq.cli demo --step
+```
+
+It has eleven sections, each with the same layout (what it does, INPUT, PROCESS, OUTPUT, a real
+sample, and what comes next):
+
+| Section | Shows |
+|---|---|
+| 0 | Overview: the problem, the seven tiers, the 14 pipeline stages and their state |
+| 1 | The dataset: every volume, five raw lines next to the same five parsed rows |
+| 2 | Shared devices, the time split, a 10-second slice of interleaved workloads |
+| 3 | The disk model, the schedulers, the priority mapping, the calibration result |
+| 4 | Tier 1 Observer on one real cycle: raw requests → 12 features, tokens, 60 statistics |
+| 5 | Tier 2 Classifier: the model, next-request prediction, class probabilities, test quality |
+| 6 | Tier 3 Fingerprinter: the 32-number fingerprint, familiarity checks, a map of fingerprints |
+| 7 | Tier 4 Guard: the nine rules and which one decided, the mode over the whole window |
+| 8 | Tiers 5–7: policy input and output, priority changes, feedback, labels, overhead |
+| 9 | Results against plain mq-deadline: headline, per-window chart, who pays, ablations, robustness |
+| 10 | Summary on one screen |
+
+| Option | Effect |
+|---|---|
+| `--step` | Pause after every section |
+| `--section 9` | Show one section; also a range `--section 4-8` or a list `--section 1,9` |
+| `--list` | List the sections and exit |
+| `--no-live` | Simulate nothing: saved results, and the window saved by the last live run (about 10 s) |
+| `--device srv_prn` | Walk through another shared device (default `mix_b`) |
+| `--seed 43` | Walk through another busy window of that device |
+| `--plain` | ASCII only, no colour (for a terminal that cannot show Unicode, or for copying into a document) |
+| `--save-figures` | Also write the charts as PNG to `research/results/figures/demo/` |
+
+A live run replays one 10-minute busy window three times (plain mq-deadline, the class map,
+CritiQ) and takes about one minute; the window is then kept in `data/demo/`, so `--no-live`
+can show the same cycle again without simulating. The walkthrough only reads the project: it
+changes no model, configuration or saved result, and anything missing is reported with the
+command that regenerates it.
 
 **Open the dashboard:**
 
@@ -935,7 +973,7 @@ CritQ/
     │   ├── pipeline.py           the 500 ms cycle wiring Tiers 1–7
     │   ├── experiments.py        experiment runner
     │   ├── run_all.py            the 14-stage pipeline
-    │   ├── demo.py               terminal walkthrough
+    │   ├── demo/                 terminal walkthrough (`critiq demo`)
     │   └── cli.py                command line
     ├── app/simulation_dashboard.py
     ├── research/                 experiments, calculation scripts, results, reports

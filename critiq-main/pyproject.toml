@@ -9,6 +9,10 @@ description = "CritiQ v2: learned disk I/O prioritisation, trace-driven simulati
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
+[project.optional-dependencies]
+# `python -m critiq.cli demo`: the terminal walkthrough (pip install -e ".[demo]")
+demo = ["rich>=13", "plotext>=5.2,<6"]
+
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
 

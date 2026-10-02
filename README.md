@@ -43,11 +43,13 @@ Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk
    mq-deadline:
 
    ```bash
-   python -m critiq.cli demo
+   python -m pip install -e ".[demo]"    # once: rich + plotext
+   python -m critiq.cli demo --step
    ```
 
-   `--device srv_prn` picks another shared device, `--seed 43` another busy window, `--no-live` skips the
-   live simulation.
+   `--step` pauses after every section, `--section 9` shows one section, `--device srv_prn` picks another
+   shared device, `--seed 43` another busy window, `--no-live` skips the live simulation, `--plain` prints
+   ASCII only, `--save-figures` also writes the charts as PNG.
 6. Look at the results in the dashboard:
 
    ```bash

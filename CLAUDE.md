@@ -89,7 +89,7 @@ cd critiq-main
 python -m pip install -e .
 python -m critiq.cli run-all          # resumable; re-run after any interruption
 python -m critiq.cli run-all --status # which stages are done
-python -m critiq.cli demo             # terminal walkthrough for showing the project (critiq/demo.py)
+python -m critiq.cli demo --step      # terminal walkthrough for showing the project (critiq/demo/; needs pip install -e ".[demo]")
 ```
 
 Stages: check → parse → devices → calibrate → features → push1 (stage-1 data incl. token
