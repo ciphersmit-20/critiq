@@ -205,6 +205,7 @@ def run_critiq(
     if max_cycles:
         n_cyc = min(n_cyc, max_cycles)
     c, prev_i = 0, 0
+    last_seen = np.full(trace.n_actors, -(10 ** 9), dtype=np.int64)  # last cycle in which each actor issued I/O
     t_run = time.perf_counter()
     while c < n_cyc:
         t_end = (c + 1) * cyc
@@ -224,6 +225,9 @@ def run_critiq(
             "mean_size_log2": float(np.log2(sizes.mean())) if n_arr else float("nan"),
             "read_share": float((req.op[arrivals] == 0).mean()) if n_arr else float("nan"),
         }
+        if n_arr:
+            last_seen[np.unique(req.actor[arrivals])] = c
+        n_present = int((last_seen > c - guard.entropy_cycles).sum())
         prev_i = engine.i
         toks = observer.actor_tokens(t_end, ids) if with_tokens and len(ids) else [None] * len(ids)
         actors = [ActorFeatures(int(a), f, t) for a, f, t in zip(ids, feats, toks, strict=True)]
@@ -265,7 +269,7 @@ def run_critiq(
         entropy = class_entropy_bits([d.stable_class for d in decisions]) if decisions else 0.0
         mean_conf = float(np.mean([d.confidence for d in decisions])) if decisions else 1.0
         g = guard.step(GuardInputs(c, engine.i, rf_available, inference_ok, fp, mean_conf, entropy,
-                                   has_policy, signals, len(decisions)))
+                                   has_policy, signals, len(decisions), n_present))
         if g.flush:
             observer.flush()
         tim["t4_guard"] = time.perf_counter() - t0

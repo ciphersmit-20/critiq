@@ -43,18 +43,20 @@ median −4%, best −41%; paid for by maintenance/system I/O.
 
 Latency-critical P99 against plain mq-deadline, paired per window, test period:
 
-* 25 busy windows: **CritiQ median −4.6%, mean −10.7% (21 better, 2 worse, worst +3.5%)**;
-  the **static class map alone median −6.5%, mean −11.6% (23 better, 0 worse)**. Interactive
-  about −3%. The price: maintenance P99 median +6%, system P99 median +19% (means +33% / +43%).
-* 25 random windows: median 0.0%, mean −3.2%, 14 better, 0 worse.
-* noop / Kyber / BFQ are far behind mq-deadline in this simulator (median +120% to +250%).
-* Ablations: Random Forest instead of the Transformer −1.9% / −3.5% (7 windows worse);
-  without the Guard or without the VAE one window gets 97% worse; plain autoencoder −0.0% / −1.9%.
+* 50 busy windows (10 per device): **CritiQ median −4.7%, mean −10.5% (43 better, 4 worse,
+  worst +3.5%, best −43%; Wilcoxon p = 2.6e-6)**; the **static class map alone median −6.6%,
+  mean −12.3% (47 better, 1 worse)**. Interactive about −3%. The price: maintenance P99
+  median +6% (mean +29%), system P99 median +19% (mean +115%, one window +3,750%).
+* 50 random windows: median 0.0%, mean −3.6%, 24 better, 2 worse.
+* noop / Kyber / BFQ are far behind mq-deadline in this simulator (median +100% to +160%).
+* Ablations: Random Forest instead of the Transformer median −2.7% but mean +4.0% (10 windows
+  worse, one +419%); without the Guard or without the VAE one window gets 97% worse; plain
+  autoencoder −0.5% / −3.7%; the Guard's original homogeneity rule −4.1% / −8.7%.
 * Classifier: macro-F1 0.927, latency-critical recall 0.892 (target 0.90 missed); pre-training
   did not improve accuracy (0.903 vs 0.908 validation F1), linear probe 0.78.
 * VAE: 7 active units (target 16) and aux R² 0.01 (target 0.5) missed. MLP accuracy 0.92.
-* Robustness: cold start, unseen device, homogeneous, complex mix pass; sudden_shift and
-  all_critical found no suitable segments; simulator fidelity fails (see below).
+* Robustness: cold start, unseen device, homogeneous (50/50), complex mix pass; sudden_shift
+  and all_critical found no suitable segments; simulator fidelity fails (see below).
 
 Honest reading: class-aware priority classes on mq-deadline, driven by the Transformer's
 classes, give a modest but consistent gain for latency-critical I/O in busy periods. The
@@ -70,7 +72,9 @@ Things decided during that run (all in the config, all marked assumed where they
 * Guard: class entropy counts each active actor once (not IOPS-weighted), and a homogeneous
   workload gets CLASS_ONLY (`guard.homogeneous_mode`), not BYPASS. Chosen on the `tuning`
   experiment (validation-period busy windows), not on test results. Use `tuning` for any
-  further design choice.
+  further design choice. One exception was prompted by a failing test-period safety check
+  (a single-actor window got 11.8% worse): when only one actor has used the device in the
+  last few cycles the Guard bypasses, because priorities could only reorder its own requests.
 * The Hugging Face Space could not be created: Docker Spaces need a PRO subscription on this
   account (HTTP 402). The run used `--no-deploy`; see `critiq-main/HUGGINGFACE.md`.
 

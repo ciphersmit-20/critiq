@@ -1,39 +1,39 @@
 # CritiQ v2 — results summary
 
-_Generated 2026-10-02 01:35 UTC by `make research`. Do not edit by hand — edit the calculation scripts and regenerate._
+_Generated 2026-10-02 02:41 UTC by `make research`. Do not edit by hand — edit the calculation scripts and regenerate._
 
 ## Setup
 
-- Config hash `e2451eccc6a4`, code commit `61515109d9ee`.
+- Config hash `2c0478e27250`, code commit `189d0b70faef`.
 - Models: `CipherSmit/critiq-v2-models` at commit `a321cf00466b43b3a06737f4f3ee2c505dbd2f50` (requested revision `main`).
 - Traces (shared devices where configured): msr 5, fiu 0, alibaba 0.
-- Saved runs: 695 across 5 experiments; seeds [42, 43, 44, 45, 46]; cycle 500 ms; device profile `hdd`.
+- Saved runs: 1380 across 5 experiments; seeds [42, 43, 44, 45, 46, 47, 48, 49, 50, 51]; cycle 500 ms; device profile `hdd`.
 - Main comparison (busy windows) and typical load (random windows): mq-deadline + CritiQ against plain mq-deadline, noop, Kyber, BFQ and mq-deadline with a static class map, on test-period segments (splits are by time; Alibaba is a hold-out dataset).
 
 ## Headline (busy periods: the busiest 10% of 10-minute windows of each test period)
 
-- **P99, latency-critical requests:** mq-deadline + CritiQ 196.58 ms (95% CI 81.48–348.28) vs plain mq-deadline 222.24 ms (95% CI 95.12–387.42); change -11.5% over 25 segments.
-- **P99, all requests:** mq-deadline + CritiQ 212.29 ms (95% CI 93.96–357.44) vs plain mq-deadline 199.78 ms (95% CI 81.97–353.79); change +6.3% over 25 segments.
-- **Paired test, CritiQ (latency-critical P99 per segment, vs mq-deadline):** median change -4.6%, mean -10.7%, 21 better / 2 worse of 25, Wilcoxon p = 0.000735, rank-biserial r = -0.80.
-- **Paired test, static class map alone (latency-critical P99 per segment, vs mq-deadline):** median change -6.5%, mean -11.6%, 23 better / 0 worse of 25, Wilcoxon p = 2.7e-05, rank-biserial r = -1.00.
+- **P99, latency-critical requests:** mq-deadline + CritiQ 382.45 ms (95% CI 114.61–866.13) vs plain mq-deadline 410.06 ms (95% CI 137.43–893.15); change -6.7% over 50 segments.
+- **P99, all requests:** mq-deadline + CritiQ 397.44 ms (95% CI 134.70–873.40) vs plain mq-deadline 385.79 ms (95% CI 125.88–853.97); change +3.0% over 50 segments.
+- **Paired test, CritiQ (latency-critical P99 per segment, vs mq-deadline):** median change -4.7%, mean -10.5%, 43 better / 4 worse of 50, Wilcoxon p = 2.62e-06, rank-biserial r = -0.79.
+- **Paired test, static class map alone (latency-critical P99 per segment, vs mq-deadline):** median change -6.6%, mean -12.3%, 47 better / 1 worse of 50, Wilcoxon p = 2.88e-08, rank-biserial r = -0.92.
 - The means above average windows whose latencies differ by two orders of magnitude, so a few overloaded windows dominate them; the paired per-segment figures are the fairer measure.
 
 ### Who gains and who pays (busy periods, P99 change vs plain mq-deadline, per segment)
 
 | arm | class | segments | median_change_pct | mean_change_pct | best_pct | worst_pct | better | worse |
 |---|---|---|---|---|---|---|---|---|
-| static_map | latency_critical | 25 | -6.536 | -11.641 | -41.745 | 0.000 | 23 | 0 |
-| static_map | interactive | 25 | -2.592 | -4.456 | -21.212 | 2.827 | 20 | 4 |
-| static_map | throughput | 20 | -0.537 | 3.259 | -27.413 | 128.816 | 12 | 6 |
-| static_map | maintenance | 21 | 6.315 | 40.426 | -1.489 | 465.738 | 2 | 15 |
-| static_map | system | 25 | 18.179 | 46.467 | -2.722 | 189.867 | 2 | 23 |
-| static_map | all | 25 | 0.756 | 5.629 | -15.950 | 45.391 | 6 | 19 |
-| critiq | latency_critical | 25 | -4.565 | -10.697 | -41.745 | 3.501 | 21 | 2 |
-| critiq | interactive | 25 | -2.970 | -3.562 | -22.751 | 7.999 | 21 | 3 |
-| critiq | throughput | 20 | -0.044 | 4.722 | -27.413 | 157.260 | 11 | 7 |
-| critiq | maintenance | 21 | 6.315 | 33.227 | -1.489 | 332.801 | 3 | 15 |
-| critiq | system | 25 | 18.909 | 43.276 | -2.722 | 169.436 | 2 | 23 |
-| critiq | all | 25 | 0.678 | 5.788 | -15.990 | 44.230 | 6 | 19 |
+| static_map | latency_critical | 50 | -6.622 | -12.345 | -52.336 | 6.803 | 47 | 1 |
+| static_map | interactive | 50 | -2.972 | -4.120 | -37.556 | 18.486 | 38 | 10 |
+| static_map | throughput | 42 | -0.045 | 0.858 | -27.413 | 128.816 | 24 | 11 |
+| static_map | maintenance | 43 | 6.128 | 33.781 | -9.056 | 465.738 | 5 | 30 |
+| static_map | system | 50 | 18.667 | 97.808 | -8.198 | 2486.930 | 4 | 46 |
+| static_map | all | 50 | 0.702 | 4.953 | -25.935 | 63.195 | 16 | 34 |
+| critiq | latency_critical | 50 | -4.725 | -10.510 | -42.858 | 3.501 | 43 | 4 |
+| critiq | interactive | 50 | -3.037 | -3.464 | -33.397 | 15.152 | 39 | 8 |
+| critiq | throughput | 42 | -0.011 | 2.140 | -18.853 | 157.260 | 23 | 12 |
+| critiq | maintenance | 43 | 5.570 | 29.434 | -9.056 | 332.801 | 6 | 29 |
+| critiq | system | 50 | 18.936 | 114.818 | -8.198 | 3754.095 | 4 | 45 |
+| critiq | all | 50 | 0.599 | 5.213 | -18.752 | 60.950 | 15 | 35 |
 
 Negative = faster than plain mq-deadline. Latency-critical and interactive I/O gain; maintenance and system I/O (background work) pay for it.
 
@@ -41,32 +41,31 @@ Negative = faster than plain mq-deadline. Latency-critical and interactive I/O g
 
 | arm | class | segments | median_change_pct | mean_change_pct | best_pct | worst_pct | better | worse |
 |---|---|---|---|---|---|---|---|---|
-| noop | latency_critical | 25 | 121.698 | 628.188 | -47.226 | 8914.843 | 1 | 24 |
-| noop | all | 25 | 132.334 | 404.059 | 18.140 | 3512.341 | 0 | 25 |
-| kyber | latency_critical | 25 | 251.803 | 714.709 | 34.591 | 8227.756 | 0 | 25 |
-| kyber | all | 25 | 165.145 | 561.969 | 32.735 | 3165.863 | 0 | 25 |
-| bfq | latency_critical | 25 | 137.546 | 642.482 | -47.226 | 8951.424 | 1 | 24 |
-| bfq | all | 25 | 105.695 | 394.605 | 19.092 | 3519.264 | 0 | 25 |
+| noop | latency_critical | 50 | 102.699 | 429.501 | -48.589 | 8914.843 | 2 | 48 |
+| noop | all | 50 | 98.391 | 308.177 | -35.956 | 3512.341 | 1 | 49 |
+| kyber | latency_critical | 50 | 160.319 | 525.863 | -64.508 | 8227.756 | 1 | 49 |
+| kyber | all | 50 | 132.438 | 451.339 | -40.127 | 4725.752 | 1 | 49 |
+| bfq | latency_critical | 50 | 111.102 | 445.169 | -47.226 | 8951.424 | 2 | 48 |
+| bfq | all | 50 | 83.205 | 307.662 | -35.278 | 3519.264 | 1 | 49 |
 
-## Typical load (randomly chosen windows of the test period)
-
-- **P99, latency-critical requests:** mq-deadline + CritiQ 40.65 ms (95% CI 27.01–56.28) vs plain mq-deadline 42.16 ms (95% CI 28.50–58.02); change -3.6% over 25 segments.
-- **P99, all requests:** mq-deadline + CritiQ 50.27 ms (95% CI 34.92–67.91) vs plain mq-deadline 46.91 ms (95% CI 33.58–61.63); change +7.2% over 25 segments.
+## Typical load (randomly chosen windows of the test period, P99 change vs plain mq-deadline, per segment)
 
 | arm | class | segments | median_change_pct | mean_change_pct | best_pct | worst_pct | better | worse |
 |---|---|---|---|---|---|---|---|---|
-| static_map | latency_critical | 25 | -0.003 | -3.199 | -33.662 | 0.000 | 14 | 0 |
-| static_map | interactive | 25 | -0.144 | -1.523 | -9.899 | 0.000 | 17 | 0 |
-| static_map | throughput | 5 | -1.561 | -9.492 | -26.863 | 0.000 | 4 | 0 |
-| static_map | maintenance | 24 | 0.000 | 3.978 | -0.144 | 95.062 | 1 | 2 |
-| static_map | system | 25 | 0.340 | 4.936 | -4.263 | 30.387 | 3 | 17 |
-| static_map | all | 25 | 0.156 | 3.224 | -0.889 | 24.849 | 3 | 16 |
-| critiq | latency_critical | 25 | -0.003 | -3.199 | -33.662 | 0.000 | 14 | 0 |
-| critiq | interactive | 25 | -0.144 | -1.489 | -9.899 | 0.000 | 17 | 0 |
-| critiq | throughput | 5 | -1.561 | -9.492 | -26.863 | 0.000 | 4 | 0 |
-| critiq | maintenance | 24 | 0.000 | 3.978 | -0.144 | 95.062 | 1 | 2 |
-| critiq | system | 25 | 0.759 | 4.967 | -4.263 | 30.387 | 3 | 18 |
-| critiq | all | 25 | 0.229 | 3.258 | -0.889 | 24.781 | 3 | 17 |
+| static_map | latency_critical | 47 | -0.003 | -3.598 | -34.469 | 0.392 | 25 | 1 |
+| static_map | interactive | 49 | -0.358 | -3.138 | -17.126 | 0.000 | 32 | 0 |
+| static_map | throughput | 14 | -0.302 | -4.477 | -26.863 | 0.569 | 7 | 1 |
+| static_map | maintenance | 43 | 0.000 | 11.848 | -2.304 | 145.669 | 3 | 8 |
+| static_map | system | 50 | 0.633 | 10.048 | -4.263 | 130.790 | 4 | 34 |
+| static_map | all | 50 | 0.230 | 7.751 | -6.803 | 132.617 | 8 | 30 |
+| critiq | latency_critical | 47 | -0.001 | -3.631 | -43.900 | 1.727 | 24 | 2 |
+| critiq | interactive | 49 | -0.125 | -2.495 | -17.126 | 0.000 | 30 | 0 |
+| critiq | throughput | 14 | -0.254 | -3.738 | -17.602 | 0.569 | 7 | 1 |
+| critiq | maintenance | 43 | 0.000 | 11.491 | -2.304 | 145.669 | 3 | 8 |
+| critiq | system | 50 | 0.423 | 9.631 | -9.417 | 121.539 | 6 | 30 |
+| critiq | all | 50 | 0.243 | 7.068 | -6.803 | 122.530 | 7 | 29 |
+
+Most random windows are lightly loaded, so the median change is close to zero.
 
 ## Robustness (never worse than mq-deadline + tolerance)
 
@@ -74,35 +73,35 @@ Negative = faster than plain mq-deadline. Latency-critical and interactive I/O g
 |---|---|---|---|---|
 | cold_start | 5 | 5 | True | worst CritiQ/mq-deadline P99 ratio 1.000 |
 | unseen_alibaba | 0 | 0 | — | not run / no segments |
-| unseen_hosts | 5 | 5 | True | worst CritiQ/mq-deadline P99 ratio 0.975 |
+| unseen_hosts | 10 | 10 | True | worst CritiQ/mq-deadline P99 ratio 0.991 |
 | sudden_shift | 0 | 0 | — | not run / no segments |
-| homogeneous | 25 | 25 | True | worst CritiQ/mq-deadline P99 ratio 1.000; mean BYPASS share 0% |
+| homogeneous | 50 | 50 | True | worst CritiQ/mq-deadline P99 ratio 1.000; mean BYPASS share 91% |
 | all_critical | 0 | 0 | — | not run / no segments |
-| complex_mix | 5 | 5 | True | worst CritiQ/mq-deadline P99 ratio 1.000 |
+| complex_mix | 10 | 10 | True | worst CritiQ/mq-deadline P99 ratio 1.000 |
 | simulator_fidelity | 8 | 0 | False | median Pearson 0.061, Spearman 0.110 (target 0.85) |
 
 ## Ablations (busy periods, P99 change vs plain mq-deadline, per segment)
 
 | arm | class | segments | median_change_pct | mean_change_pct | best_pct | worst_pct | better | worse |
 |---|---|---|---|---|---|---|---|---|
-| homogeneous_bypass | latency_critical | 25 | -1.916 | -7.621 | -31.453 | 0.358 | 18 | 3 |
-| homogeneous_bypass | all | 25 | 0.639 | 3.720 | -28.280 | 38.154 | 5 | 20 |
-| no_change_detector | latency_critical | 25 | -5.313 | -11.109 | -41.745 | 0.237 | 22 | 1 |
-| no_change_detector | all | 25 | 0.678 | 5.596 | -15.990 | 44.230 | 6 | 19 |
-| no_guard | latency_critical | 25 | -4.081 | -4.985 | -41.745 | 96.981 | 20 | 3 |
-| no_guard | all | 25 | 0.678 | 7.569 | -4.862 | 41.900 | 7 | 18 |
-| no_vae | latency_critical | 25 | -6.058 | -6.688 | -41.745 | 96.981 | 22 | 1 |
-| no_vae | all | 25 | 0.674 | 7.926 | -4.623 | 45.391 | 7 | 18 |
-| critiq | latency_critical | 25 | -4.565 | -10.697 | -41.745 | 3.501 | 21 | 2 |
-| critiq | all | 25 | 0.678 | 5.788 | -15.990 | 44.230 | 6 | 19 |
-| plain_ae | latency_critical | 25 | -0.007 | -1.915 | -21.380 | 10.737 | 13 | 5 |
-| plain_ae | all | 25 | 0.123 | 0.949 | -8.885 | 13.844 | 8 | 17 |
-| rf_classifier | latency_critical | 25 | -1.916 | -3.483 | -26.608 | 18.811 | 16 | 7 |
-| rf_classifier | all | 25 | 0.491 | 6.804 | -5.277 | 45.370 | 6 | 19 |
-| single_window | latency_critical | 25 | -6.058 | -9.692 | -41.745 | 37.969 | 22 | 1 |
-| single_window | all | 25 | 0.739 | 6.154 | -15.990 | 44.230 | 6 | 19 |
-| static_map | latency_critical | 25 | -6.536 | -11.641 | -41.745 | 0.000 | 23 | 0 |
-| static_map | all | 25 | 0.756 | 5.629 | -15.950 | 45.391 | 6 | 19 |
+| homogeneous_bypass | latency_critical | 50 | -4.132 | -8.731 | -42.858 | 2.169 | 40 | 5 |
+| homogeneous_bypass | all | 50 | 0.505 | 3.865 | -28.280 | 45.362 | 14 | 36 |
+| no_change_detector | latency_critical | 50 | -4.988 | -10.729 | -42.858 | 2.169 | 44 | 3 |
+| no_change_detector | all | 50 | 0.599 | 5.122 | -18.752 | 60.950 | 15 | 35 |
+| no_guard | latency_critical | 50 | -4.947 | -8.197 | -42.858 | 96.981 | 42 | 5 |
+| no_guard | all | 50 | 0.483 | 5.952 | -23.362 | 55.422 | 16 | 34 |
+| no_vae | latency_critical | 50 | -4.931 | -8.644 | -42.858 | 96.981 | 45 | 3 |
+| no_vae | all | 50 | 0.597 | 6.400 | -18.752 | 64.649 | 15 | 35 |
+| critiq | latency_critical | 50 | -4.725 | -10.510 | -42.858 | 3.501 | 43 | 4 |
+| critiq | all | 50 | 0.599 | 5.213 | -18.752 | 60.950 | 15 | 35 |
+| plain_ae | latency_critical | 50 | -0.456 | -3.708 | -53.041 | 22.307 | 30 | 11 |
+| plain_ae | all | 50 | 0.052 | 0.853 | -20.495 | 33.372 | 21 | 29 |
+| rf_classifier | latency_critical | 50 | -2.739 | 3.956 | -31.083 | 418.702 | 37 | 10 |
+| rf_classifier | all | 50 | 0.519 | 5.356 | -36.498 | 63.558 | 14 | 36 |
+| single_window | latency_critical | 50 | -4.783 | -9.957 | -52.336 | 37.969 | 43 | 4 |
+| single_window | all | 50 | 0.606 | 5.580 | -24.401 | 60.950 | 13 | 36 |
+| static_map | latency_critical | 50 | -6.622 | -12.345 | -52.336 | 6.803 | 47 | 1 |
+| static_map | all | 50 | 0.702 | 4.953 | -25.935 | 63.195 | 16 | 34 |
 
 `static_map` uses the classifier and the class map only; each other arm is CritiQ with one part removed or swapped. The full per-class table is `research/results/tables/ablations.md`.
 
@@ -180,15 +179,15 @@ Negative = faster than plain mq-deadline. Latency-critical and interactive I/O g
 
 | tier | mean_ms | p50_ms | p99_ms |
 |---|---|---|---|
-| t1_observer | 3.956 | 3.200 | 19.770 |
-| inference | 8.985 | 5.865 | 52.125 |
-| t2_classifier | 0.030 | 0.029 | 0.084 |
-| t3_fingerprinter | 0.009 | 0.009 | 0.028 |
-| t4_guard | 0.136 | 0.129 | 0.386 |
-| t5_policy | 0.041 | 0.036 | 0.110 |
-| t6_actuator | 0.293 | 0.199 | 2.043 |
-| t7_feedback | 1.111 | 0.913 | 3.586 |
-| total | 14.561 | 10.893 | 60.343 |
+| t1_observer | 4.097 | 3.452 | 19.707 |
+| inference | 8.716 | 5.779 | 50.959 |
+| t2_classifier | 0.030 | 0.028 | 0.081 |
+| t3_fingerprinter | 0.009 | 0.009 | 0.027 |
+| t4_guard | 0.133 | 0.127 | 0.377 |
+| t5_policy | 0.039 | 0.035 | 0.107 |
+| t6_actuator | 0.306 | 0.224 | 2.064 |
+| t7_feedback | 1.130 | 0.938 | 3.618 |
+| total | 14.461 | 10.902 | 60.406 |
 
 ## Remote API vs hub_local
 

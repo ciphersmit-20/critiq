@@ -141,5 +141,5 @@ labeling:
 eval:
   percentiles: [50, 95, 99]
   safety_tolerance: 0.02
-  seeds: [42, 43, 44, 45, 46]
+  seeds: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51]   # one evaluation window per seed and device
   bootstrap_resamples: 2000

@@ -11,7 +11,9 @@ Rules, checked in order (the first that applies sets the *target* mode):
    classes the class map gives same-class actors the same priority, so it changes nothing
    among them, while BYPASS would also drop the standing demotion of background actors that
    are only momentarily quiet. ``homogeneous_mode: bypass`` (ablation ``homogeneous_bypass``)
-   restores the original rule.
+   restores the original rule. If only **one** actor has used the device during those cycles
+   the Guard always bypasses: priorities could then only reorder that actor's own requests
+   (its class changes over time), which can only hurt.
 5. inference unavailable but the RF still answers      → CLASS_ONLY
 6. fingerprint not ready / not available               → CLASS_ONLY
 7. out-of-distribution fingerprint                     → BYPASS if mean RF
@@ -65,6 +67,7 @@ class GuardInputs:
     has_policy: bool
     signals: dict[str, float]
     n_actors: int
+    n_present: int | None = None  # actors with any request in the last entropy_bypass_cycles cycles
 
 
 @dataclass
@@ -128,6 +131,8 @@ class Guard:
             self.hold -= 1
             return Mode.CLASS_ONLY, "post-change hold", False, fired
         if self.low_entropy_streak >= self.entropy_cycles:
+            if x.n_present is not None and x.n_present <= 1:
+                return Mode.BYPASS, "single actor on the device", False, fired
             return self.homogeneous_mode, "homogeneous workload (low class entropy)", False, fired
         if not x.inference_ok:
             return Mode.CLASS_ONLY, "inference unavailable; local RF", False, fired

@@ -45,9 +45,9 @@ Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk
    ```
 
 **Results so far** (8 MSR volumes on 5 shared devices, 2 Oct 2026): in the busiest periods CritiQ lowers the
-P99 latency of latency-critical I/O by a median 4.6% (mean 10.7%; better in 21 of 25 windows) against plain
-`mq-deadline`, and a fixed class-to-priority map driven by the same classifier does slightly better; background I/O
-gets slower in exchange. Full numbers, missed targets and limitations:
+P99 latency of latency-critical I/O by a median 4.7% (mean 10.5%; better in 43 of 50 windows, worse in 4) against
+plain `mq-deadline`, and a fixed class-to-priority map driven by the same classifier does slightly better
+(median 6.6%, better in 47 of 50); background I/O gets slower in exchange (system I/O P99: median +19%). Full numbers, missed targets and limitations:
 [`critiq-main/research/reports/SUMMARY.md`](critiq-main/research/reports/SUMMARY.md).
 
 Using Claude Code on the new laptop: open the `CritQ` folder and say *"continue from CLAUDE.md"*.

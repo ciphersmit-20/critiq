@@ -2,7 +2,7 @@
 
 | arm | scope | pairs | median_rel_change_pct | mean_rel_change_pct | wins | losses | wilcoxon_p | rank_biserial | note |
 |---|---|---|---|---|---|---|---|---|---|
-| critiq | all datasets | 25 | -4.565 | -10.697 | 21 | 2 | 0.001 | -0.804 |  |
-| critiq | msr | 25 | -4.565 | -10.697 | 21 | 2 | 0.001 | -0.804 |  |
-| static_map | all datasets | 25 | -6.536 | -11.641 | 23 | 0 | 0.000 | -1.000 |  |
-| static_map | msr | 25 | -6.536 | -11.641 | 23 | 0 | 0.000 | -1.000 |  |
+| critiq | all datasets | 50 | -4.725 | -10.510 | 43 | 4 | 0.000 | -0.787 |  |
+| critiq | msr | 50 | -4.725 | -10.510 | 43 | 4 | 0.000 | -0.787 |  |
+| static_map | all datasets | 50 | -6.622 | -12.345 | 47 | 1 | 0.000 | -0.920 |  |
+| static_map | msr | 50 | -6.622 | -12.345 | 47 | 1 | 0.000 | -0.920 |  |

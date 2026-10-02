@@ -52,6 +52,9 @@ def test_guard_drops_immediately_and_bypass_rules(cfg) -> None:
         g2.step(inputs(entropy_bits=0.1))
     d = g2.step(inputs(entropy_bits=0.1))
     assert d.mode == Mode.CLASS_ONLY and "homogeneous" in d.reason  # default: the class map, not BYPASS
+    assert g2.step(inputs(entropy_bits=0.1, n_present=3)).mode == Mode.CLASS_ONLY
+    d = g2.step(inputs(entropy_bits=0.1, n_present=1))  # alone on the device: nothing to prioritise
+    assert d.mode == Mode.BYPASS and "single actor" in d.reason
     g3 = Guard(cfg, homogeneous_mode="bypass")
     for _ in range(int(cfg.guard.entropy_bypass_cycles)):
         d = g3.step(inputs(entropy_bits=0.1))
