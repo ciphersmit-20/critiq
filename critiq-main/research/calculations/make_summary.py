@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pandas as pd  # noqa: E402
-from _common import BASE_ARM, CRITIQ_ARM, get_cfg, log, tables_dir  # noqa: E402
+from _common import BASE_ARM, CRITIQ_ARM, STATIC_ARM, get_cfg, log, tables_dir  # noqa: E402
 
 from critiq.hub.pull_models import current_models  # noqa: E402
 from critiq.reporting import to_markdown  # noqa: E402
@@ -49,6 +49,35 @@ def section_table(cfg, name: str, note: str = "") -> str:  # noqa: ANN001
     return to_markdown(pd.read_csv(p))
 
 
+CLASS_ORDER = ("latency_critical", "interactive", "throughput", "maintenance", "system", "all")
+
+
+def paired_table(cfg, experiment: str, arms: list[str] | None = None,  # noqa: ANN001
+                 classes: tuple[str, ...] = CLASS_ORDER) -> str:
+    """P99 change against plain mq-deadline, segment by segment (each segment is its own control)."""
+    p = tables_dir(cfg) / "per_run_latency.csv"
+    if not p.is_file():
+        return "_Not available yet (per_run_latency.csv missing)._\n"
+    df = pd.read_csv(p)
+    df = df[df["experiment"] == experiment]
+    if df.empty or BASE_ARM not in set(df["arm"]):
+        return f"_No {experiment} runs with a {BASE_ARM} baseline yet._\n"
+    arms = arms or [a for a in dict.fromkeys(df["arm"]) if a != BASE_ARM]
+    rows = []
+    for arm in arms:
+        for cls in classes:
+            w = df[df["class"] == cls].pivot_table(index=["segment", "seed"], columns="arm", values="p99_ms")
+            if arm not in w or BASE_ARM not in w:
+                continue
+            rel = (w[arm] / w[BASE_ARM] - 1).dropna() * 100
+            if not len(rel):
+                continue
+            rows.append({"arm": arm, "class": cls, "segments": len(rel), "median_change_pct": rel.median(),
+                         "mean_change_pct": rel.mean(), "best_pct": rel.min(), "worst_pct": rel.max(),
+                         "better": int((rel < -1e-9).sum()), "worse": int((rel > 1e-9).sum())})
+    return to_markdown(pd.DataFrame(rows)) if rows else "_No paired segments._\n"
+
+
 def report(cfg, comp: str) -> dict | None:  # noqa: ANN001
     p = cfg.resolve_path("research") / "results" / "model_reports" / f"{comp}_metrics.json"
     return json.loads(p.read_text()) if p.is_file() else None
@@ -72,13 +101,17 @@ def headline(cfg, experiment: str = "main_comparison") -> list[str]:  # noqa: AN
     sig = tables_dir(cfg) / "significance.csv"
     if sig.is_file() and experiment == "main_comparison":
         s = pd.read_csv(sig)
-        row = s[(s["arm"] == CRITIQ_ARM) & (s["scope"] == "all datasets")]
-        if len(row):
-            r = row.iloc[0]
-            lines.append(f"- **Paired test (per segment, vs mq-deadline):** median change "
-                         f"{r.median_rel_change_pct:+.1f}%, {int(r.wins)} wins / {int(r.losses)} losses, "
-                         f"Wilcoxon p = {r.wilcoxon_p:.3g}, "
-                         f"rank-biserial r = {r.rank_biserial:+.2f}.")
+        for arm, label in ((CRITIQ_ARM, "CritiQ"), (STATIC_ARM, "static class map alone")):
+            row = s[(s["arm"] == arm) & (s["scope"] == "all datasets")]
+            if len(row):
+                r = row.iloc[0]
+                lines.append(f"- **Paired test, {label} (latency-critical P99 per segment, vs mq-deadline):** "
+                             f"median change {r.median_rel_change_pct:+.1f}%, mean "
+                             f"{r.mean_rel_change_pct:+.1f}%, {int(r.wins)} better / {int(r.losses)} worse of "
+                             f"{int(r.pairs)}, Wilcoxon p = {r.wilcoxon_p:.3g}, "
+                             f"rank-biserial r = {r.rank_biserial:+.2f}.")
+        lines.append("- The means above average windows whose latencies differ by two orders of magnitude, so a "
+                     "few overloaded windows dominate them; the paired per-segment figures are the fairer measure.")
     return lines or [f"_{experiment} has no mq-deadline/CritiQ pair to compare._"]
 
 
@@ -120,7 +153,7 @@ def main() -> int:
         f"- Config hash `{cfg.hash()}`, code commit `{git_commit(cfg.root)[:12]}`.",
         f"- Models: `{cfg.huggingface.model_repo}` at commit `{models.get('commit', 'none pulled')}` "
         f"(requested revision `{cfg.huggingface.model_revision}`).",
-        "- Parsed traces: " + ", ".join(f"{k} {v}" for k, v in traces.items()) + ".",
+        "- Traces (shared devices where configured): " + ", ".join(f"{k} {v}" for k, v in traces.items()) + ".",
         f"- Saved runs: {len(runs)} across {runs['experiment'].nunique() if len(runs) else 0} experiments; "
         f"seeds {list(cfg.eval.seeds)}; cycle {cfg.cycle_ms} ms; device profile `{cfg.sim.device_profile}`.",
         "- Main comparison (busy windows) and typical load (random windows): mq-deadline + CritiQ against plain "
@@ -128,9 +161,19 @@ def main() -> int:
         "on test-period segments (splits are by time; Alibaba is a hold-out dataset).", "",
         "## Headline (busy periods: the busiest 10% of 10-minute windows of each test period)", "",
         *headline(cfg), "",
+        "### Who gains and who pays (busy periods, P99 change vs plain mq-deadline, per segment)", "",
+        paired_table(cfg, "main_comparison", [STATIC_ARM, CRITIQ_ARM]),
+        "Negative = faster than plain mq-deadline. Latency-critical and interactive I/O gain; maintenance and "
+        "system I/O (background work) pay for it.", "",
+        "### Other schedulers in this simulator (latency-critical P99 vs plain mq-deadline, per segment)", "",
+        paired_table(cfg, "main_comparison", ["noop", "kyber", "bfq"], ("latency_critical", "all")),
         "## Typical load (randomly chosen windows of the test period)", "", *headline(cfg, "typical_load"), "",
+        paired_table(cfg, "typical_load", [STATIC_ARM, CRITIQ_ARM]),
         "## Robustness (never worse than mq-deadline + tolerance)", "", section_table(cfg, "robustness"),
-        "## Ablations", "", section_table(cfg, "ablations"),
+        "## Ablations (busy periods, P99 change vs plain mq-deadline, per segment)", "",
+        paired_table(cfg, "ablations", classes=("latency_critical", "all")),
+        "`static_map` uses the classifier and the class map only; each other arm is CritiQ with one part "
+        "removed or swapped. The full per-class table is `research/results/tables/ablations.md`.", "",
         "## Models", "", "### Trace Transformer (Tier 2 classifier)", "", section_table(cfg, "classifier_metrics"),
         "### Random Forest (baseline classifier)", "", section_table(cfg, "rf_metrics"),
         "### beta-VAE", "", section_table(cfg, "vae_quality"), "### Policy MLP", "", section_table(cfg, "mlp_metrics"),

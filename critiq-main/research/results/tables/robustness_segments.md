@@ -1,0 +1,44 @@
+# Robustness per segment
+
+| test | segment | seed | class | critiq_p99_ms | base_p99_ms | ratio | tolerance | pass | bypass_share |
+|---|---|---|---|---|---|---|---|---|---|
+| cold_start | cold_start:mix_a@start10s | 42 | all | 31.332 | 31.332 | 1.000 | 0.020 | True | 0.000 |
+| cold_start | cold_start:mix_b@start10s | 42 | all | 15.651 | 15.651 | 1.000 | 0.020 | True | 0.000 |
+| cold_start | cold_start:mix_c@start10s | 42 | latency_critical | 16.437 | 17.436 | 0.943 | 0.020 | True | 0.300 |
+| cold_start | cold_start:srv_prn@start10s | 42 | all | 14.928 | 14.939 | 0.999 | 0.020 | True | 0.000 |
+| cold_start | cold_start:srv_proj@start10s | 42 | all | 10.122 | 10.122 | 1.000 | 0.020 | True | 0.000 |
+| complex_mix | complex_mix:mix5 | 42 | latency_critical | 6.126 | 6.126 | 1.000 | 0.020 | True | 0.000 |
+| complex_mix | complex_mix:mix5 | 43 | latency_critical | 9.432 | 9.432 | 1.000 | 0.020 | True | 0.000 |
+| complex_mix | complex_mix:mix5 | 44 | latency_critical | 7.520 | 7.520 | 1.000 | 0.020 | True | 0.000 |
+| complex_mix | complex_mix:mix5 | 45 | latency_critical | 6.776 | 6.837 | 0.991 | 0.020 | True | 0.000 |
+| complex_mix | complex_mix:mix5 | 46 | latency_critical | 7.446 | 10.300 | 0.723 | 0.020 | True | 0.000 |
+| homogeneous | homogeneous:mix_a@544109s~homog | 44 | all | 35.092 | 35.092 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_a@550124s~homog | 45 | all | 52.093 | 52.093 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_a@567114s~homog | 42 | all | 34.579 | 34.579 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_a@577016s~homog | 46 | all | 31.168 | 31.168 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_a@592694s~homog | 43 | all | 34.403 | 34.403 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_b@537634s~homog | 45 | latency_critical | 15.026 | 15.026 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_b@539043s~homog | 42 | latency_critical | 13.947 | 13.947 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_b@554011s~homog | 46 | all | 19.450 | 19.450 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_b@574009s~homog | 44 | latency_critical | 10.581 | 10.581 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_b@596029s~homog | 43 | latency_critical | 17.437 | 17.437 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_c@117515s~homog | 45 | all | 14.541 | 14.541 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_c@195564s~homog | 43 | all | 14.517 | 14.517 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_c@240445s~homog | 46 | all | 14.816 | 14.816 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_c@514409s~homog | 42 | latency_critical | 5.503 | 5.503 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:mix_c@544098s~homog | 44 | all | 14.532 | 14.532 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_prn@530621s~homog | 42 | latency_critical | 22.304 | 22.304 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_prn@541245s~homog | 43 | all | 88.602 | 88.602 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_prn@542140s~homog | 44 | all | 69.601 | 69.601 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_prn@551314s~homog | 45 | latency_critical | 27.281 | 27.281 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_prn@593087s~homog | 46 | latency_critical | 41.941 | 41.941 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_proj@569281s~homog | 45 | latency_critical | 7.166 | 7.166 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_proj@569772s~homog | 43 | all | 14.365 | 14.365 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_proj@575718s~homog | 46 | all | 9.253 | 9.253 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_proj@594089s~homog | 42 | latency_critical | 9.273 | 9.273 | 1.000 | 0.010 | True | 0.000 |
+| homogeneous | homogeneous:srv_proj@595162s~homog | 44 | latency_critical | 6.941 | 6.941 | 1.000 | 0.010 | True | 0.000 |
+| unseen_hosts | unseen_hosts:mix_c@117457s | 45 | latency_critical | 34.305 | 35.615 | 0.963 | 0.020 | True | 0.000 |
+| unseen_hosts | unseen_hosts:mix_c@195467s | 43 | latency_critical | 52.187 | 54.042 | 0.966 | 0.020 | True | 0.000 |
+| unseen_hosts | unseen_hosts:mix_c@240326s | 46 | latency_critical | 19.228 | 20.271 | 0.949 | 0.020 | True | 0.000 |
+| unseen_hosts | unseen_hosts:mix_c@514154s | 42 | latency_critical | 14.213 | 15.702 | 0.905 | 0.020 | True | 0.003 |
+| unseen_hosts | unseen_hosts:mix_c@543828s | 44 | latency_critical | 43.244 | 44.334 | 0.975 | 0.020 | True | 0.000 |

@@ -1,0 +1,17 @@
+metric,value,target
+macro_f1 (test),0.9266784806704429,0.85
+latency_critical_recall,0.8923311325545963,0.9
+macro_f1 on held-out traces,0.9249428709644139,
+linear probe on frozen pre-trained model (val macro_f1),0.779381297984736,
+without pre-training (test macro_f1),0.9263400969541534,
+"next-request loss, nats (model)",2.7761730839711705,
+"next-request loss, nats (most-common-value guess)",5.93662669849005,
+Random Forest baseline macro_f1 (test),0.9997413593139894,
+agreement with Random Forest (test rows),0.947376984403691,
+parameters,74345,
+inference_ms_500_actors,40.95554997911677,
+interactive precision/recall/F1,0.925 / 0.872 / 0.897,
+latency_critical precision/recall/F1,0.808 / 0.892 / 0.848,
+maintenance precision/recall/F1,0.868 / 0.990 / 0.925,
+system precision/recall/F1,0.997 / 0.990 / 0.993,
+throughput precision/recall/F1,0.944 / 0.995 / 0.969,

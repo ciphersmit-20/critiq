@@ -14,3 +14,6 @@ critiq-main/data/**
 critiq-main/research/logs/*.log
 .env
 critiq-colab/hf_space/app/critiq_models/
+
+# Per-run outputs are large (GBs); tables, figures and reports are committed instead.
+critiq-main/research/results/runs/

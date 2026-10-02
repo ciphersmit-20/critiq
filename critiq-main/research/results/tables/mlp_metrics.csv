@@ -1,0 +1,9 @@
+metric,value
+accuracy,0.9226174556476776
+macro_f1,0.8517023663347036
+evaluated on,val
+accuracy | actor class interactive,0.8479071694985495
+accuracy | actor class latency_critical,0.7423076923076923
+accuracy | actor class maintenance,0.9698189134808853
+accuracy | actor class system,0.9852268730214562
+accuracy | actor class throughput,0.8228279386712095

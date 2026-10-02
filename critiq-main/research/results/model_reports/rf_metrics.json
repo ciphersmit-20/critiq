@@ -1,0 +1,103 @@
+{
+  "confusion_matrix": [
+    [
+      5905,
+      2,
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      10600,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      426,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      1165,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      2,
+      24922
+    ]
+  ],
+  "feature_importance": {
+    "gap_cv": 0.008273251012148567,
+    "gap_mean_us": 0.03432757451875641,
+    "iops": 0.13796965481956594,
+    "mbps": 0.1276796442447009,
+    "mean_size_log2": 0.22519998650748135,
+    "offset_spread": 0.025465872671709893,
+    "queue_depth": 0.0011035253298061706,
+    "read_ratio": 0.1535174197541835,
+    "seq_score": 0.07862821769494874,
+    "size_cv": 0.03310031909149777,
+    "small_write_share": 0.17336002052288288,
+    "time_of_day": 0.0013745138323179855
+  },
+  "inference_ms_500_actors": 37.28474996751174,
+  "label_source": "msr_behavior_rules",
+  "latency_critical_recall": 0.999661418655832,
+  "macro_f1": 0.9997413593139894,
+  "macro_f1_holdout_traces": 0.9998193018470838,
+  "model": "random_forest_baseline",
+  "per_class": {
+    "interactive": {
+      "f1-score": 0.9998585105881244,
+      "precision": 0.9998113563478589,
+      "recall": 0.9999056692764834,
+      "support": 10601.0
+    },
+    "latency_critical": {
+      "f1-score": 0.9997460424955558,
+      "precision": 0.9998306806637318,
+      "recall": 0.999661418655832,
+      "support": 5907.0
+    },
+    "maintenance": {
+      "f1-score": 0.9991423670668954,
+      "precision": 0.998286203941731,
+      "recall": 1.0,
+      "support": 1165.0
+    },
+    "system": {
+      "f1-score": 0.9999598764193717,
+      "precision": 1.0,
+      "recall": 0.9999197560584175,
+      "support": 24924.0
+    },
+    "throughput": {
+      "f1-score": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "support": 426.0
+    }
+  },
+  "rows": {
+    "pretrain_sequences": 117170,
+    "test": 43023,
+    "train": 64189,
+    "val": 15443
+  },
+  "targets": {
+    "latency_critical_recall": 0.9,
+    "macro_f1": 0.85
+  },
+  "targets_missed": [],
+  "train_dataset": "msr"
+}
