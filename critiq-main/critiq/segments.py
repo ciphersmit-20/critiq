@@ -67,12 +67,14 @@ def busy_starts(cfg: Config, dataset: str, name: str, period: str, segment_s: fl
     lo, hi = period_bounds(cfg, dataset, name, period)
     seg = int(segment_s * 1e6)
     counts = load_profile(cfg, dataset, name, segment_s)
-    bins = np.arange(-(-lo // seg), min(hi // seg, len(counts)))
+    bins = np.arange(-(-lo // seg), min(hi // seg, len(counts)), dtype=np.int64)  # int64: bin * seg exceeds int32
     if not len(bins):
         return np.empty(0, dtype=np.int64)
     k = max(1, int(np.ceil(len(bins) * fraction)))
     top = bins[np.argsort(-counts[bins], kind="stable")[:k]]
-    return np.sort(top) * seg
+    starts = np.sort(top) * seg
+    assert starts.min() >= lo and starts.max() + seg <= hi, "busy window outside the period"
+    return starts
 
 
 def seeded_segment(cfg: Config, dataset: str, name: str, period: str, segment_s: float, seed: int,
