@@ -18,10 +18,11 @@ For sampled ``(cycle, actor)`` pairs from the train/val periods of FIU and MSR:
    are still protected by the starvation penalty. Without this, a large relative slowdown of
    background I/O outweighs any gain for latency-critical I/O and the cheapest policy is to
    never prioritise at all.
-4. Label = the default P2 unless another priority lowers the cost by more than
-   ``cost.min_gain`` (so the policy acts only where it clearly matters); among equally good
-   non-default priorities the less aggressive (higher-numbered) one wins. Under mq-deadline
-   P1 and P2 are the same class, so P1 is never chosen.
+4. Label = the priority the class map gives the actor's stabilized class (what it has in
+   the replay) unless another priority lowers the cost by more than ``cost.min_gain``; among
+   equally good alternatives the less aggressive (higher-numbered) one wins. So the policy
+   learns the class map plus the situations where departing from it clearly pays. In most
+   sampled cycles the disk is not contended and every priority costs the same (``tie``).
 
 Each row also stores the per-class slowdowns and the starved share of every branch, so
 labels can be re-derived for a different cost setting without simulating again
@@ -98,31 +99,53 @@ def cost_of(slow: np.ndarray, starved: np.ndarray | float, cost_cfg: Any) -> np.
     return np.nansum(s * w, axis=-1) + float(cost_cfg.starvation_penalty) * np.asarray(starved, dtype=np.float64)
 
 
-def choose_label(costs: np.ndarray, min_gain: float) -> tuple[np.ndarray, np.ndarray]:
-    """Labels and tie flags from costs ``(n, 4)``.
+def map_priority(stab_class: Any, class_map: Any) -> np.ndarray:
+    """Priority the class map gives each stabilized class (the default P2 for an unknown class)."""
+    table = {int(k): int(v) for k, v in dict(class_map).items()}
+    return np.asarray([table.get(int(s), DEFAULT_PRIORITY) for s in np.atleast_1d(stab_class)], dtype=np.int64)
 
-    The default P2 stays unless the best priority beats it by more than
-    ``min_gain``; then the less aggressive of the best priorities wins. ``tie``
-    marks rows where every priority costs the same (the choice does not matter).
+
+def choose_label(costs: np.ndarray, min_gain: float, default: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Labels and tie flags from costs ``(n, 4)`` and each row's ``default`` priority.
+
+    The default (the class map's priority) stays unless the best priority beats
+    it by more than ``min_gain``; then the less aggressive of the best priorities
+    wins. ``tie`` marks rows where every priority costs the same.
     """
     costs = np.atleast_2d(np.asarray(costs, dtype=np.float64))
+    default = np.asarray(default, dtype=np.int64)
     best = costs.min(axis=1, keepdims=True)
     tied = np.isclose(costs, best, rtol=TIE_RTOL, atol=1e-12)
-    act = costs[:, DEFAULT_PRIORITY] - best[:, 0] > max(float(min_gain), 0.0)
+    act = costs[np.arange(len(costs)), default] - best[:, 0] > max(float(min_gain), 0.0)
     least_aggressive = costs.shape[1] - 1 - np.argmax(tied[:, ::-1], axis=1)
-    return np.where(act, least_aggressive, DEFAULT_PRIORITY).astype(np.int64), tied.all(axis=1)
+    return np.where(act, least_aggressive, default).astype(np.int64), tied.all(axis=1)
 
 
-def relabel(df: pd.DataFrame, cost_cfg: Any) -> pd.DataFrame:
+def relabel(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     """Recompute ``cost_p*``, ``label`` and ``tie`` of a label table from its stored branch outcomes."""
     out = df.copy()
     costs = np.stack([
         cost_of(out[[f"slow_p{p}_c{c}" for c in range(N_CLS)]].to_numpy(np.float64),
-                out[f"starved_p{p}"].to_numpy(np.float64), cost_cfg) for p in range(4)], axis=1)
+                out[f"starved_p{p}"].to_numpy(np.float64), cfg.cost) for p in range(4)], axis=1)
     for p in range(4):
         out[f"cost_p{p}"] = costs[:, p]
-    out["label"], out["tie"] = choose_label(costs, float(cost_cfg.get("min_gain", 0.0)))
+    default = map_priority(out["stab_class"].to_numpy(), cfg.class_map)
+    out["map_priority"] = default
+    out["label"], out["tie"] = choose_label(costs, float(cfg.cost.get("min_gain", 0.0)), default)
     return out
+
+
+def relabel_saved(cfg: Config) -> dict[str, Any]:
+    """Re-derive the saved priority labels for the current ``cost`` / ``class_map`` settings (no simulation)."""
+    out_dir = cfg.resolve_path("labels")
+    path = out_dir / "priority_labels.parquet"
+    df = relabel(pd.read_parquet(path), cfg)
+    df.to_parquet(path, index=False)
+    for part in sorted((out_dir / "parts").glob("*.parquet")):
+        relabel(pd.read_parquet(part), cfg).to_parquet(part, index=False)
+    report = label_report(df)
+    write_json(report, out_dir / "priority_label_report.json")
+    return report
 
 
 def _run_branch(eng: Engine, snap: Any, prios: dict[int, int], t_start: int, t_horizon: int, cyc: int,
@@ -200,8 +223,9 @@ def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_
                 p99, starved[p] = branch_outcome(eng, lo, hi, max_wait_us)
                 slow[p] = slowdowns(p99, ref)
             costs = cost_of(slow, starved, cfg.cost)
-            label, tie = choose_label(costs[None, :], min_gain)
             j = info.get(a)
+            default = class_map[int(c_stab[j])] if j is not None else DEFAULT_PRIORITY
+            label, tie = choose_label(costs[None, :], min_gain, np.asarray([default]))
             row: dict[str, Any] = {
                 "dataset": dataset, "trace_name": name, "cycle_idx": c, "actor_id": a,
                 "split": sys_by_cycle.at[c, "split"],
@@ -209,7 +233,8 @@ def label_trace(cfg: Config, dataset: str, name: str, classes_path: str, system_
                 "clf_confidence": float(c_conf[j]) if j is not None else 0.0,
                 "stab_class": int(c_stab[j]) if j is not None else -1,
                 **{f"cost_p{p}": float(costs[p]) for p in range(4)},
-                "label": int(label[0]), "tie": bool(tie[0]), "n_horizon_requests": hi - lo,
+                "label": int(label[0]), "tie": bool(tie[0]), "map_priority": int(default),
+                "n_horizon_requests": hi - lo,
                 "clf_revision": clf_revision,
                 **{f"slow_p{p}_c{c}": float(slow[p, c]) for p in range(4) for c in range(N_CLS)},
                 **{f"starved_p{p}": float(starved[p]) for p in range(4)},
@@ -303,7 +328,8 @@ def label_report(df: pd.DataFrame) -> dict[str, Any]:
         "n": len(df),
         "label_distribution": {f"P{int(k)}": float(v) for k, v in dist.items()},
         "tie_rate": float(df["tie"].mean()),
-        "non_default_rate": float((df["label"] != DEFAULT_PRIORITY).mean()),
+        "departs_from_class_map_rate": float((df["label"] != df["map_priority"]).mean())
+        if "map_priority" in df else float("nan"),
         "by_clf_class": {k: {f"P{int(p)}": float(v) for p, v in d.items()} for k, d in by_cls.items()},
         "per_trace": df.groupby(["dataset", "trace_name"]).size().rename("n").reset_index().to_dict("records"),
     }

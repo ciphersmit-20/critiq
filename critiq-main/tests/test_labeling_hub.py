@@ -130,11 +130,10 @@ def test_stage2_pipeline_with_tiny_models(small_cfg, tmp_path) -> None:
     assert labels["label"].between(0, 3).all()
     costs = labels[[f"cost_p{p}" for p in range(4)]].to_numpy()
     chosen = costs[np.arange(len(labels)), labels["label"].to_numpy()]
-    assert (chosen <= costs.min(axis=1) + float(cfg.cost.min_gain) + 1e-9).all()  # default kept unless it clearly loses
-    acted = labels["label"].to_numpy() != 2
-    assert np.allclose(chosen[acted], costs.min(axis=1)[acted])
-    assert labels["label"].isin([0, 2, 3]).all()  # P1 == P2 under mq-deadline: never chosen
-    again_labels = relabel(labels, cfg.cost)  # stored branch outcomes reproduce costs and labels
+    assert (chosen <= costs.min(axis=1) + float(cfg.cost.min_gain) + 1e-9).all()  # map kept unless it clearly loses
+    departed = (labels["label"] != labels["map_priority"]).to_numpy()
+    assert np.allclose(chosen[departed], costs.min(axis=1)[departed])
+    again_labels = relabel(labels, cfg)  # stored branch outcomes reproduce costs and labels
     assert np.allclose(again_labels[[f"cost_p{p}" for p in range(4)]].to_numpy(), costs)
     assert (again_labels["label"] == labels["label"]).all()
     rep = label_report(labels)

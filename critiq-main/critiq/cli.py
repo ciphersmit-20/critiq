@@ -9,6 +9,7 @@ Commands grow with each build phase. Currently available:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from pathlib import Path
@@ -262,6 +263,16 @@ def cmd_hub_pull(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_labels_relabel(cfg: Config, args: argparse.Namespace) -> int:
+    """Re-derive the saved priority labels from their stored branch outcomes."""
+    from critiq.labeling.priority_labels import relabel_saved
+
+    rep = relabel_saved(cfg)
+    print(json.dumps({k: rep[k] for k in ("n", "label_distribution", "tie_rate", "departs_from_class_map_rate")},
+                     indent=2))
+    return 0
+
+
 def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     """Run CritiQ (or a baseline) on one trace segment and save it under runs/adhoc/."""
     from critiq.inference.client import make_client
@@ -405,7 +416,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     lsub.add_parser("dump-fiu-processes", help="FIU process candidates for human labelling").set_defaults(
         func=cmd_labels_dump)
     lsub.add_parser("msr-rules", help="MSR behaviour-rule sanity report").set_defaults(func=cmd_labels_rules)
-    lpp = lsub.add_parser("priority", help="system stats + aux targets + priority labels (needs the RF)")
+    lsub.add_parser("relabel", help="re-derive saved priority labels for the current cost settings (no simulation)"
+                    ).set_defaults(func=cmd_labels_relabel)
+    lpp = lsub.add_parser("priority", help="system stats + aux targets + priority labels (needs the classifier)")
     lpp.add_argument("--jobs", type=int, default=-1)
     lpp.add_argument("--max-cycles", type=int, default=None)
     lpp.set_defaults(func=cmd_labels_priority)

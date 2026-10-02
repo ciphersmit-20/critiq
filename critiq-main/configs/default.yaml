@@ -106,7 +106,7 @@ cost:
   # counts in the cost (the starvation penalty still protects it). Assumed.
   tolerant_classes: [3, 4]
   tolerant_slowdown: 3.0
-  min_gain: 0.02                      # leave the default priority unless the cost drops by more than this (assumed)
+  min_gain: 0.02                      # keep the class map's priority unless another lowers the cost by more than this (assumed)
   horizon_cycles: 4
   label_pairs: 50000
 
