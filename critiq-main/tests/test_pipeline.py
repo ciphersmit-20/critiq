@@ -162,3 +162,15 @@ def test_plain_ae_needs_matching_client(setup) -> None:
         run_critiq(tr, cfg, HubLocalClient(cfg), ablation="plain_ae", max_cycles=5)
     res = run_critiq(tr, cfg, HubLocalClient(cfg, vae_variant="vae_plain"), ablation="plain_ae", max_cycles=20)
     assert res.meta["vae_variant"] == "vae_plain"
+
+
+def test_demo_prints_a_live_comparison_and_handles_missing_results(setup, capsys) -> None:
+    from critiq.demo import run_demo
+
+    cfg, _ = setup
+    assert run_demo(cfg, device="m1", duration_s=20.0) == 0
+    out = capsys.readouterr().out
+    assert "Live comparison" in out and "plain" in out and "CritiQ" in out and "Guard decisions" in out
+    assert "no saved experiment results yet" in out  # nothing in research/ for this temporary project
+    assert run_demo(cfg, device="nope") == 2
+    assert run_demo(cfg, live=False) == 0

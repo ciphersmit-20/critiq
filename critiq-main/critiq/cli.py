@@ -300,6 +300,13 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_demo(cfg: Config, args: argparse.Namespace) -> int:
+    """Terminal walkthrough: what was built, one live comparison, the saved overall result."""
+    from critiq.demo import run_demo
+
+    return run_demo(cfg, args.dataset, args.device, args.seed, args.duration_s, live=not args.no_live)
+
+
 def cmd_dashboard(cfg: Config, args: argparse.Namespace) -> int:
     """Launch the single-page Streamlit simulation view."""
     import subprocess
@@ -447,6 +454,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
                              "rf_classifier", "homogeneous_bypass"])
     rp.add_argument("--mode", default=None, choices=["remote", "hub_local"], help="inference mode override")
     rp.set_defaults(func=cmd_run)
+
+    dm = sub.add_parser("demo", help="terminal walkthrough: what was built, one live comparison, overall result")
+    dm.add_argument("--dataset", choices=list(DATASETS), default="msr")
+    dm.add_argument("--device", default=None, help="shared device to simulate live (default: mix_b)")
+    dm.add_argument("--seed", type=int, default=None, help="which busy window (default: the first evaluation seed)")
+    dm.add_argument("--duration-s", type=float, default=600.0, help="window length in seconds")
+    dm.add_argument("--no-live", action="store_true", help="skip the live simulation; show saved results only")
+    dm.set_defaults(func=cmd_demo)
 
     dp = sub.add_parser("dashboard", help="open the Streamlit simulation view")
     dp.add_argument("--port", type=int, default=8501)

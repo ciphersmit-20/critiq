@@ -38,7 +38,16 @@ Needs Windows/macOS/Linux with **Python 3.12**, **Git**, about **50 GB free disk
    If it stops (laptop restart, error), run the same command again — finished stages are skipped.
    `python -m critiq.cli run-all --status` shows progress. The results end up in
    `critiq-main/research/reports/SUMMARY.md`, with tables and figures in `critiq-main/research/results/`.
-5. Look at the results in the dashboard:
+5. Show the project in the terminal (about a minute: what was built, one live comparison on a busy window,
+   and the overall result):
+
+   ```bash
+   python -m critiq.cli demo
+   ```
+
+   `--device srv_prn` picks another shared device, `--seed 43` another busy window, `--no-live` skips the
+   live simulation.
+6. Look at the results in the dashboard:
 
    ```bash
    python -m streamlit run app/simulation_dashboard.py
