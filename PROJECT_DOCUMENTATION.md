@@ -6,6 +6,10 @@ trace-driven simulation on real server traces.
 Final-year major project, SIT Tumakuru, ISE, 2025–26.
 State of this document: first complete run, 2 October 2026.
 
+For presenting the terminal walkthrough (`python -m critiq.cli demo`), see
+`WALKTHROUGH_EXPLAINED.md`: every screen explained step by step, with the questions a panel
+may ask and their answers.
+
 ---
 
 ## Contents
