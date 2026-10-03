@@ -62,13 +62,12 @@ plain `mq-deadline`, and a fixed class-to-priority map driven by the same classi
 (median 6.6%, better in 47 of 50); background I/O gets slower in exchange (system I/O P99: median +19%). Full numbers, missed targets and limitations:
 [`critiq-main/research/reports/SUMMARY.md`](critiq-main/research/reports/SUMMARY.md).
 
-Using Claude Code on the new laptop: open the `CritQ` folder and say *"continue from CLAUDE.md"*.
-
 | Folder | What | Start here |
 |---|---|---|
 | [`critiq-main/`](critiq-main/README.md) | Parsing, simulator, the seven tiers, data preparation, experiments, results, dashboard | `critiq-main/README.md` |
 | [`critiq-colab/`](critiq-colab/README.md) | The four notebooks (Trace Transformer classifier → beta-VAE → MLP → API deployment) and the Hugging Face Space | `critiq-colab/README.md` |
-| [`CRITIQ_V2_CLAUDE_CODE_PROMPT.md`](CRITIQ_V2_CLAUDE_CODE_PROMPT.md) | The full project specification | — |
+| [`PROJECT_DOCUMENTATION.md`](PROJECT_DOCUMENTATION.md) | The complete project documentation | — |
+| [`WALKTHROUGH_EXPLAINED.md`](WALKTHROUGH_EXPLAINED.md) | The terminal walkthrough explained step by step | — |
 
 Trained models and the REST API live on Hugging Face; the links are in
 [`critiq-main/HUGGINGFACE.md`](critiq-main/HUGGINGFACE.md).

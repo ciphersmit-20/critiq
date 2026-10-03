@@ -951,8 +951,7 @@ python -m pytest -q
 ```
 CritQ/
 ├── PROJECT_DOCUMENTATION.md      this document
-├── CLAUDE.md                     handover notes (state, decisions, machine-specific notes)
-├── CRITIQ_V2_CLAUDE_CODE_PROMPT.md   the original specification
+├── WALKTHROUGH_EXPLAINED.md      the terminal walkthrough explained step by step
 ├── critiq-colab/                 model code, training notebooks, the REST API
 │   ├── critiq_models/            architectures, token/feature definitions, model loading
 │   ├── notebooks/                01 classifier, 02 VAE, 03 policy, 04 deploy
